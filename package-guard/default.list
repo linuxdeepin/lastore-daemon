@@ -1,0 +1,30 @@
+# cli:
+deepin-immutable-ctl
+grub-efi-amd64-bin
+grub-efi-amd64-signed
+grub-pc-bin
+initramfs-tools
+shim-unsigned
+sudo
+usec-boot-crypt
+wpasupplicant
+xserver-xorg-video-all
+
+# core:
+dbus-x11
+dcc-network-plugin
+dde-appearance
+dde-control-center
+dde-desktop
+dde-file-manager
+dde-kwin
+dde-launchpad
+dde-qt6integration
+dde-session-ui
+ddm
+deepin-keyring-whitebox
+deepin-update-ui
+dock-network-plugin
+dss-network-plugin
+lightdm
+uos-recovery

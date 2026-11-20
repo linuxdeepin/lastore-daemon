@@ -1,0 +1,68 @@
+#!/usr/bin/python3
+import sys
+
+from package_guard_policy import EXIT_PROTECTED_PACKAGE, POLICY_DIRECTORY, load_package_lists, protection_enabled
+
+
+def load_protected_packages(policy_directory=POLICY_DIRECTORY):
+    def warn(path, reason):
+        print(f"apt-package-guard: warning: {path}: {reason}", file=sys.stderr)
+
+    if not protection_enabled(warn):
+        return set()
+    return load_package_lists(policy_directory, warn)
+
+
+def check_actions(stream, protected, blocked):
+    # The v2 header is followed by APT configuration, a blank separator, and
+    # one five-field record per package action. Only removals are blocked here.
+    version = stream.readline().strip()
+    if version != "VERSION 2":
+        raise ValueError(f"expected protocol VERSION 2, got {version[:100]!r}")
+
+    for line in stream:
+        if not line.strip():
+            break
+    else:
+        raise ValueError("missing configuration terminator")
+
+    for record, line in enumerate(stream, 1):
+        fields = line.rstrip().split(maxsplit=4)
+        if len(fields) != 5:
+            raise ValueError(f"action record {record} has {len(fields)} fields, expected 5")
+        package, old_version, direction, target_version, action = fields
+        # The policy lists package names, not individual architecture variants.
+        if action == "**REMOVE**" and package.split(":", 1)[0] in protected:
+            blocked.add(package)
+
+
+def main(policy_directory=POLICY_DIRECTORY, stream=None):
+    if stream is None:
+        stream = sys.stdin
+    blocked = set()
+    try:
+        protected = load_protected_packages(policy_directory)
+        if protected:
+            check_actions(stream, protected, blocked)
+    except Exception as error:
+        warn_transaction(error, blocked)
+    try:
+        while stream.read(65536):
+            pass
+    except (OSError, ValueError) as error:
+        warn_transaction(error, blocked)
+    if blocked:
+        print("apt-package-guard: refusing removal of: " + ", ".join(sorted(blocked)),
+              file=sys.stderr)
+        return EXIT_PROTECTED_PACKAGE
+    return 0
+
+
+def warn_transaction(error, blocked):
+    outcome = ("keeping confirmed protection matches" if blocked
+               else "protection skipped for this invocation")
+    print(f"apt-package-guard: warning: cannot check transaction: {error}; {outcome}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
