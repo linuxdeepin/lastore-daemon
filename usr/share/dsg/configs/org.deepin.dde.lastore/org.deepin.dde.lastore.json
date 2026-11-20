@@ -726,6 +726,16 @@
       "description[zh_CN]": "是否禁止通过二进制路径判断调用者",
       "permissions": "readonly",
       "visibility": "public"
+    },
+    "package-guard-enabled": {
+      "value": true,
+      "serial": 0,
+      "name": "PackageGuardEnabled",
+      "name[zh_CN]": "启用包保护",
+      "description": "Whether to prevent the removal of critical DDE packages",
+      "description[zh_CN]": "是否启用防止 DDE 关键软件包被卸载的功能",
+      "permissions": "readwrite",
+      "visibility": "private"
     }
   }
 }
