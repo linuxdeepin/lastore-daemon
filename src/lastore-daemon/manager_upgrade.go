@@ -419,7 +419,7 @@ func (m *Manager) distUpgrade(sender dbus.Sender, mode system.UpdateType,
 				"UpdateMode":              mode, // 原始mode
 				"SupportDpkgScriptIgnore": m.supportDpkgScriptIgnore,
 			}
-			isExist, job, err = m.jobManager.CreateJob("", system.DistUpgradeJobType, m.coreList, environ, option)
+			isExist, job, err = m.jobManager.CreateJob("", system.DistUpgradeJobType, m.distUpgradePackages(), environ, option)
 		}
 		if err != nil {
 			logger.Warningf("DistUpgrade error: %v\n", err)
@@ -516,7 +516,7 @@ func (m *Manager) distUpgrade(sender dbus.Sender, mode system.UpdateType,
 						EventContent: fmt.Sprintf("%v success", checkType),
 					})
 				}
-				if !system.CheckInstallAddSize(mode) {
+				if !system.CheckInstallAddSize(mode, m.systemUpdateQueryPackages(mode)...) {
 					return &system.JobError{
 						ErrType:      system.ErrorInsufficientSpace,
 						ErrDetail:    "There is not enough space on the disk to upgrade",
