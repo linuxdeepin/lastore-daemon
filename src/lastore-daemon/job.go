@@ -67,6 +67,10 @@ type Job struct {
 
 	updateTyp system.UpdateType
 
+	// extraPackages 是检查更新时选出的额外包快照,仅当该 job 的有效更新类型
+	// 包含系统更新时非空。增量更新按仓库拆 job,只有系统更新 job 能拿到这些包。
+	extraPackages []string
+
 	errLogPath []string
 
 	initiator Initiator // source of trigger

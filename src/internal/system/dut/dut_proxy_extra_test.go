@@ -70,7 +70,7 @@ func TestDutOsBackupExtra(t *testing.T) {
 
 func TestDutDistUpgradeExtra(t *testing.T) {
 	d := newFakeDutSystem(t)
-	err := d.DistUpgrade("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{})
+	err := d.DistUpgrade("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{}, nil)
 	assert.NoError(t, err)
 }
 

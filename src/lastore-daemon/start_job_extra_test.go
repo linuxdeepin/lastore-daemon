@@ -10,15 +10,17 @@ import (
 
 	"github.com/linuxdeepin/lastore-daemon/src/internal/system"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // fakeSystem is a minimal, controllable system.System used to exercise
 // StartSystemJob and startJobsInQueue without touching apt/systemd/dbus.
 type fakeSystem struct {
-	err            error
-	abortErr       error
-	abortFailedErr error
-	calledMethod   string
+	err              error
+	abortErr         error
+	abortFailedErr   error
+	calledMethod     string
+	gotExtraPackages []string
 }
 
 func (f *fakeSystem) DownloadPackages(jobId string, packages []string, environ map[string]string, cmdArgs map[string]string) error {
@@ -26,8 +28,9 @@ func (f *fakeSystem) DownloadPackages(jobId string, packages []string, environ m
 	return f.err
 }
 
-func (f *fakeSystem) DownloadSource(jobId string, packages []string, environ map[string]string, cmdArgs map[string]string) error {
+func (f *fakeSystem) DownloadSource(jobId string, packages []string, environ map[string]string, cmdArgs map[string]string, extraPackages []string) error {
 	f.calledMethod = "DownloadSource"
+	f.gotExtraPackages = extraPackages
 	return f.err
 }
 
@@ -41,8 +44,9 @@ func (f *fakeSystem) Remove(jobId string, packages []string, environ map[string]
 	return f.err
 }
 
-func (f *fakeSystem) DistUpgrade(jobId string, packages []string, environ map[string]string, cmdArgs map[string]string) error {
+func (f *fakeSystem) DistUpgrade(jobId string, packages []string, environ map[string]string, cmdArgs map[string]string, extraPackages []string) error {
 	f.calledMethod = "DistUpgrade"
+	f.gotExtraPackages = extraPackages
 	return f.err
 }
 
@@ -123,6 +127,18 @@ func TestStartSystemJobDispatch(t *testing.T) {
 			assert.NoError(t, err)
 			assert.Equal(t, c.wantMethod, sys.calledMethod)
 			assert.Equal(t, system.RunningStatus, j.Status)
+		})
+	}
+}
+
+func TestStartSystemJobPassesExtraPackages(t *testing.T) {
+	for _, jobType := range []string{system.PrepareDistUpgradeJobType, system.DistUpgradeJobType} {
+		t.Run(jobType, func(t *testing.T) {
+			sys := &fakeSystem{}
+			j := &Job{Id: "id", Type: jobType, Status: system.ReadyStatus, extraPackages: []string{"pkg-a"}}
+			err := StartSystemJob(sys, j)
+			require.NoError(t, err)
+			assert.Equal(t, []string{"pkg-a"}, sys.gotExtraPackages)
 		})
 	}
 }
