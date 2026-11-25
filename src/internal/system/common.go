@@ -25,6 +25,10 @@ import (
 const (
 	// DeepinImmutableCtlPath is the path of deepin-immutable-ctl
 	DeepinImmutableCtlPath = "/usr/sbin/deepin-immutable-ctl"
+	// BaselineExtraPackagesListPath 是守护进程写出的额外包行式列表(每行一个包名)。
+	// deepin-immutable-ctl 支持 --extra-package-list 时由 apt 层把该路径传给增量更新命令;
+	// 路径属于守护进程与 immutable 工具之间的契约。
+	BaselineExtraPackagesListPath = "/var/lib/lastore/baseline_packages.list"
 )
 
 type MirrorSource struct {

@@ -576,6 +576,10 @@ func (m *Manager) generateUpdateInfo() (errList []error) {
 	propPkgMap := make(map[string][]string) // updater的ClassifiedUpdatablePackages用
 	var propPkgMapMu sync.Mutex
 	var errListMu sync.Mutex
+	coreList := m.coreList
+	// 基线包按环境条件挑选出的包不在依赖关系内,dist-upgrade 不会自动安装,
+	// 需要显式加入系统更新的包列表,才能参与更新检查、大小计算、下载和安装
+	extraPkgs := m.getBaselineExtraPackages()
 	appendErrorSafe := func(err error) {
 		errListMu.Lock()
 		errList = append(errList, err)
@@ -594,7 +598,15 @@ func (m *Manager) generateUpdateInfo() (errList []error) {
 		t := updateType
 		go func() {
 			logger.Infof("start get %v upgradable package", t.JobType())
-			installList, err := fn(m.coreList)
+			installList, err := fn(upgradablePackageArgs(t, coreList, extraPkgs))
+			if err != nil && t == system.SystemUpdate && len(extraPkgs) > 0 {
+				// 额外包已在采集阶段通过安装模拟;这里仍然失败说明环境已变化(如 dpkg 状态异常)。
+				// 按"单一列表"原则同步清空内存与缓存,让列表、大小、下载和安装一起回退,
+				// 避免列表说没有、安装阶段却仍带着额外包而失败。
+				logger.Warningf("get %v upgradable package with baseline extra packages failed: %v, retry without them", t.JobType(), err)
+				m.clearBaselineExtraPackages()
+				installList, err = fn(coreList)
+			}
 			if err != nil {
 				appendErrorSafe(err)
 			} else {
@@ -606,6 +618,18 @@ func (m *Manager) generateUpdateInfo() (errList []error) {
 	wg.Wait()
 	m.updater.setClassifiedUpdatablePackages(propPkgMap)
 	return
+}
+
+// upgradablePackageArgs 返回获取可更新包列表时需要显式指定的包。
+// 只有系统更新仓库(基线包来源)需要额外带上基线包挑选出的包。
+func upgradablePackageArgs(updateType system.UpdateType, coreList, extraPkgs []string) []string {
+	if updateType != system.SystemUpdate || len(extraPkgs) == 0 {
+		return coreList
+	}
+	pkgs := make([]string, 0, len(coreList)+len(extraPkgs))
+	pkgs = append(pkgs, coreList...)
+	pkgs = append(pkgs, extraPkgs...)
+	return pkgs
 }
 
 func getSystemUpgradablePackagesMap(coreList []string) (map[string]system.PackageInfo, map[string]system.PackageInfo, error) {
@@ -776,6 +800,8 @@ func (m *Manager) refreshUpdateInfos(sync bool) {
 		// 检查更新后，先下载解析coreList，获取必装清单
 		m.coreList = m.getCoreList(true)
 		logger.Debug("generateUpdateInfo get coreList:", m.coreList)
+		// 下载解析基线包中的条件脚本，获取当前环境需要额外安装的包
+		m.refreshBaselineExtraPackages()
 		for _, e := range m.generateUpdateInfo() {
 			go func() {
 				m.inhibitAutoQuitCountAdd()
@@ -800,6 +826,8 @@ func (m *Manager) refreshUpdateInfos(sync bool) {
 	} else {
 		m.coreList = m.getCoreList(false)
 		go func() {
+			// 未重新检查更新时沿用上次解析的额外包，避免守护进程重启后额外包不参与下载和安装
+			m.loadCachedBaselineExtraPackages()
 			// 刷新一下包信息
 			if isFirstBoot() {
 				for _, e := range m.generateUpdateInfo() {

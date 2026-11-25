@@ -38,6 +38,10 @@ type UpdateModeStatusManager struct {
 	updateModeChangedCallback           func(interface{})
 
 	updateSourceOnce bool // 是否完成过检查更新
+
+	// extraPackagesFn 提供基线包按环境条件挑选出、需要额外安装的包。
+	// 这些包不在依赖关系内,系统更新仓库的大小计算需要显式带上,否则会出现只有额外包可装却无更新的状态。
+	extraPackagesFn func() []string
 }
 
 type daemonStatus struct {
@@ -391,6 +395,13 @@ func (m *UpdateModeStatusManager) SetCheckMode(mode system.UpdateType) system.Up
 }
 
 // UpdateModeAllStatusBySize 根据size计算更新所有状态,会把除了安装失败之外的所有错误去除
+// SetExtraPackagesFn 设置额外包列表的提供者,用于系统更新仓库的大小计算。
+func (m *UpdateModeStatusManager) SetExtraPackagesFn(fn func() []string) {
+	m.statusMapMu.Lock()
+	defer m.statusMapMu.Unlock()
+	m.extraPackagesFn = fn
+}
+
 func (m *UpdateModeStatusManager) UpdateModeAllStatusBySize(coreList []string) {
 	m.updateModeStatusBySize(system.AllInstallUpdate, coreList)
 }
@@ -412,7 +423,16 @@ func (m *UpdateModeStatusManager) updateModeStatusBySize(mode system.UpdateType,
 			defer wg.Done()
 			oldStatus := m.updateModeStatusObj[currentMode.JobType()]
 			newStatus := oldStatus
-			needDownloadSize, allPackageSize, err := system.QuerySourceDownloadSize(currentMode, coreList)
+			pkgList := coreList
+			if currentMode == system.SystemUpdate && m.extraPackagesFn != nil {
+				extraPkgs := m.extraPackagesFn()
+				if len(extraPkgs) > 0 {
+					pkgList = make([]string, 0, len(coreList)+len(extraPkgs))
+					pkgList = append(pkgList, coreList...)
+					pkgList = append(pkgList, extraPkgs...)
+				}
+			}
+			needDownloadSize, allPackageSize, err := system.QuerySourceDownloadSize(currentMode, pkgList)
 			if err != nil {
 				logger.Warning(err)
 				// 初始化配置值为noDownload，如果query失败，不会变更，造成前端状态异常

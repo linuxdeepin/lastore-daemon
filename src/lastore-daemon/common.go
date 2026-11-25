@@ -419,9 +419,15 @@ func containsPathTraversal(dpkgOutput string) bool {
 	return false
 }
 
-// 下载并解压coreList
-func downloadAndDecompressCoreList() (string, error) {
-	downloadPackages := []string{coreListPkgName}
+// debExtractRootPath 需要执行包内脚本的解压根目录。提取为变量以便测试注入临时目录。
+// 不能使用 /run/lastore: /run 以 noexec 挂载(见 systemd 默认还有 noexec 的 tmpfs),
+// 解压出的脚本会因无执行权限而失败("Permission denied"),这里放在持久状态目录下。
+var debExtractRootPath = "/var/lib/lastore/package.d"
+
+// downloadAndExtractDeb 从系统更新仓库下载指定 deb 包并解压到 extractRoot 下的临时目录,
+// 返回解压目录。调用方负责删除返回的目录。
+// extractRoot 必须位于可执行挂载点,否则包内脚本无法执行。
+func downloadAndExtractDeb(pkgName, extractRoot string) (string, error) {
 	systemSource := system.GetCategorySourceMap()[system.SystemUpdate]
 	var options map[string]string
 	if info, err := os.Stat(systemSource); err == nil {
@@ -437,13 +443,11 @@ func downloadAndDecompressCoreList() (string, error) {
 			}
 		}
 	}
-	downloadPkg, err := apt.DownloadPackages(downloadPackages, nil, options)
+	downloadPkg, err := apt.DownloadPackages([]string{pkgName}, nil, options)
 	if err != nil {
-		// 下载失败则直接去本地目录查找
-		logger.Warningf("download %v failed:%v", downloadPackages, err)
-		return coreListPath, nil
+		return "", fmt.Errorf("download %v failed: %w", pkgName, err)
 	}
-	// apt 下载的 deb 只用于取出 coreList 文件，解压后即可清理
+	// apt 下载的 deb 只用于取出包内文件，解压后即可清理
 	defer os.RemoveAll(downloadPkg)
 	// 去下载路径查找
 	files, err := os.ReadDir(downloadPkg)
@@ -454,41 +458,59 @@ func downloadAndDecompressCoreList() (string, error) {
 	for _, file := range files {
 		name := file.Name()
 
-		if strings.HasPrefix(name, coreListPkgName) && strings.HasSuffix(name, ".deb") {
+		if strings.HasPrefix(name, pkgName+"_") && strings.HasSuffix(name, ".deb") {
 			debFile = filepath.Join(downloadPkg, name)
 			break
 		}
 	}
-	if debFile != "" {
-		// 解压前检查包内容，防止路径穿越
-		checkCmd := exec.Command("dpkg-deb", "-c", debFile)
-		checkOutput, err := checkCmd.Output()
-		if err != nil {
-			return "", fmt.Errorf("failed to inspect deb contents: %v", err)
-		}
-		if containsPathTraversal(string(checkOutput)) {
-			return "", fmt.Errorf("deb package %s contains path traversal entries", debFile)
-		}
-
-		if err := utils.EnsureRuntimeDir(); err != nil {
-			return "", err
-		}
-		tmpDir, err := os.MkdirTemp(utils.RuntimeDirPath, coreListPkgName+".XXXXXX")
-		if err != nil {
-			return "", err
-		}
-		cmd := exec.Command("dpkg-deb", "-x", debFile, tmpDir)
-		cmd.Stdout = os.Stdout
-		cmd.Stderr = os.Stderr
-
-		err = cmd.Run()
-		if err != nil {
-			return "", err
-		}
-		return filepath.Join(tmpDir, coreListPath), nil
-	} else {
-		return "", fmt.Errorf("coreList deb not found")
+	if debFile == "" {
+		return "", fmt.Errorf("%v deb not found", pkgName)
 	}
+	return extractDebPackage(debFile, pkgName, extractRoot)
+}
+
+// extractDebPackage 校验并解压 deb 包到 extractRoot 下的临时目录,返回解压目录。
+// 调用方负责删除返回的目录。
+func extractDebPackage(debFile, pkgName, extractRoot string) (string, error) {
+	// 解压前检查包内容，防止路径穿越
+	checkCmd := exec.Command("dpkg-deb", "-c", debFile) // #nosec G204
+	checkOutput, err := checkCmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("failed to inspect deb contents: %v", err)
+	}
+	if containsPathTraversal(string(checkOutput)) {
+		return "", fmt.Errorf("deb package %s contains path traversal entries", debFile)
+	}
+
+	if err := utils.EnsureSecureDir(extractRoot); err != nil {
+		return "", err
+	}
+	tmpDir, err := os.MkdirTemp(extractRoot, pkgName+".XXXXXX")
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.Command("dpkg-deb", "-x", debFile, tmpDir) // #nosec G204
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+
+	err = cmd.Run()
+	if err != nil {
+		_ = os.RemoveAll(tmpDir)
+		return "", err
+	}
+	return tmpDir, nil
+}
+
+// 下载并解压coreList
+// coreList 只读取包内 json 文件、不执行脚本,可以继续放在 noexec 的 /run 下。
+func downloadAndDecompressCoreList() (string, error) {
+	extractDir, err := downloadAndExtractDeb(coreListPkgName, utils.RuntimeDirPath)
+	if err != nil {
+		// 下载失败则直接去本地目录查找
+		logger.Warningf("download %v failed:%v", coreListPkgName, err)
+		return coreListPath, nil
+	}
+	return filepath.Join(extractDir, coreListPath), nil
 }
 
 func getCoreListFromCache() []string {

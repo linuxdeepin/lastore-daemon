@@ -7,6 +7,7 @@ package apt
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +25,49 @@ import (
 const aptHttpLimitKey = "Acquire::http::Dl-Limit"
 const aptSourcePartsKey = "Dir::Etc::SourceParts"
 const aptSourceListKey = "Dir::Etc::SourceList"
+
+// immutableExtraPackageListFlag 是 deepin-immutable-ctl upgrade 的额外包列表参数。
+// 该参数滚动支持,旧版本没有,因此调用前要先探测帮助信息。
+const immutableExtraPackageListFlag = "--extra-package-list"
+
+// immutableExtraPackageListProbeTimeout 是帮助信息探测的超时,避免异常二进制卡住任务创建。
+const immutableExtraPackageListProbeTimeout = 5 * time.Second
+
+// 用于测试注入:工具是否支持 --extra-package-list。
+var immutableCtlExtraPackageListSupport = immutableCtlSupportsExtraPackageList
+
+// 用于测试注入:守护进程写出的额外包行式列表文件路径。
+var immutableExtraPackageListPath = system.BaselineExtraPackagesListPath
+
+// immutableCtlSupportsExtraPackageList 探测 deepin-immutable-ctl upgrade 是否支持
+// --extra-package-list,避免对尚未支持的老版本传未知参数导致升级失败。
+func immutableCtlSupportsExtraPackageList() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), immutableExtraPackageListProbeTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, DeepinImmutableCtlPath, "upgrade", "--help").CombinedOutput()
+	if err != nil {
+		logger.Warningf("probe %v upgrade --help failed: %v", DeepinImmutableCtlPath, err)
+		return false
+	}
+	return hasImmutableExtraPackageListFlag(out)
+}
+
+func hasImmutableExtraPackageListFlag(helpOutput []byte) bool {
+	return bytes.Contains(helpOutput, []byte(immutableExtraPackageListFlag))
+}
+
+// appendImmutableExtraPackageListArgs 在工具支持且列表文件非空时,把额外包列表
+// 文件路径追加为命令参数;其余情况保持原命令不变。
+func appendImmutableExtraPackageListArgs(cmdArgs []string) []string {
+	if !immutableCtlExtraPackageListSupport() {
+		return cmdArgs
+	}
+	info, err := os.Stat(immutableExtraPackageListPath)
+	if err != nil || info.Size() == 0 {
+		return cmdArgs
+	}
+	return append(cmdArgs, immutableExtraPackageListFlag, immutableExtraPackageListPath)
+}
 
 type APTSystem struct {
 	CmdSet            map[string]*system.Command
@@ -415,6 +459,7 @@ func (p *APTSystem) DownloadSource(jobId string, packages []string, environ map[
 		environ["DEEPIN_IMMUTABLE_UPGRADE_APT_OPTION"] = upgradeArgString
 		logger.Info("DownloadSource set env DEEPIN_IMMUTABLE_UPGRADE_APT_OPTION:", upgradeArgString)
 
+		cmdArgs = appendImmutableExtraPackageListArgs(cmdArgs)
 		c := newAPTCommand(p, jobId, system.IncrementalDownloadJobType, p.Indicator, p.DeliveryIndicator, cmdArgs)
 		c.SetEnv(environ)
 		return c.Start()
@@ -489,6 +534,7 @@ func (p *APTSystem) DistUpgrade(jobId string, packages []string, environ map[str
 		environ["DEEPIN_IMMUTABLE_UPGRADE_APT_OPTION"] = upgradeArgString
 		logger.Info("DistUpgrade set env DEEPIN_IMMUTABLE_UPGRADE_APT_OPTION:", upgradeArgString)
 
+		cmdArgs = appendImmutableExtraPackageListArgs(cmdArgs)
 		c := newAPTCommand(p, jobId, system.IncrementalUpdateJobType, p.Indicator, p.DeliveryIndicator, cmdArgs)
 		c.SetEnv(environ)
 		return c.Start()

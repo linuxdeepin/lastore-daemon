@@ -171,6 +171,23 @@ func TestJobManagerCreateJobDistUpgradeWithUnknown(t *testing.T) {
 	assert.NotNil(t, job.next)
 }
 
+func TestJobManagerCreateJobDistUpgradeUnknownPackagesOption(t *testing.T) {
+	jm := newTestJobManager()
+	argc := map[string]interface{}{
+		"UpdateMode":              system.SystemUpdate | system.UnknownUpdate,
+		"SupportDpkgScriptIgnore": true,
+		// 限制到 UnknownUpdate 仓库的第三方 job 不能带系统更新仓库的额外包
+		"UnknownPackages": []string{"core-a"},
+	}
+	ok, job, err := jm.CreateJob("", system.DistUpgradeJobType, []string{"core-a", "extra-a"}, nil, argc)
+	assert.NoError(t, err)
+	assert.False(t, ok)
+	require.NotNil(t, job)
+	require.NotNil(t, job.next)
+	assert.Equal(t, []string{"core-a", "extra-a"}, job.Packages)
+	assert.Equal(t, []string{"core-a"}, job.next.Packages)
+}
+
 func TestJobManagerCreateJobDistUpgradeInvalidMode(t *testing.T) {
 	jm := newTestJobManager()
 	_, job, err := jm.CreateJob("", system.DistUpgradeJobType, nil, nil, map[string]interface{}{

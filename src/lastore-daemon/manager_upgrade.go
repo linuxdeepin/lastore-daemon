@@ -418,8 +418,11 @@ func (m *Manager) distUpgrade(sender dbus.Sender, mode system.UpdateType,
 			option := map[string]interface{}{
 				"UpdateMode":              mode, // 原始mode
 				"SupportDpkgScriptIgnore": m.supportDpkgScriptIgnore,
+				// 限制到 UnknownUpdate 仓库的第三方 job 拿不到系统更新仓库的额外包,
+				// 只带 coreList(其中包已安装,apt 可从 dpkg status 定位)。
+				"UnknownPackages": m.coreList,
 			}
-			isExist, job, err = m.jobManager.CreateJob("", system.DistUpgradeJobType, m.coreList, environ, option)
+			isExist, job, err = m.jobManager.CreateJob("", system.DistUpgradeJobType, m.distUpgradePackages(mode), environ, option)
 		}
 		if err != nil {
 			logger.Warningf("DistUpgrade error: %v\n", err)
@@ -516,7 +519,7 @@ func (m *Manager) distUpgrade(sender dbus.Sender, mode system.UpdateType,
 						EventContent: fmt.Sprintf("%v success", checkType),
 					})
 				}
-				if !system.CheckInstallAddSize(mode) {
+				if !system.CheckInstallAddSize(mode, m.systemUpdateQueryPackages(mode)...) {
 					return &system.JobError{
 						ErrType:      system.ErrorInsufficientSpace,
 						ErrDetail:    "There is not enough space on the disk to upgrade",

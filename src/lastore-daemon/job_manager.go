@@ -197,8 +197,13 @@ func (jm *JobManager) CreateJob(jobName, jobType string, packages []string, envi
 			commonJob._InitProgressRange(0, 0.70)
 			commonJob.updateTyp = mode
 			commonJob.retry = 0
-			// 第三方job
-			thirdJob := NewJob(jm.service, genJobId(jobType), jobName, packages, system.DistUpgradeJobType, LockQueue, environ)
+			// 第三方job:源只剩 UnknownUpdate 仓库,不能带上只存在于系统更新仓库的额外包,
+			// 调用方通过 UnknownPackages 指定该 job 的包列表,未指定时沿用原有行为。
+			thirdPackages := packages
+			if p, ok := jobArgc["UnknownPackages"].([]string); ok {
+				thirdPackages = p
+			}
+			thirdJob := NewJob(jm.service, genJobId(jobType), jobName, thirdPackages, system.DistUpgradeJobType, LockQueue, environ)
 			thirdJob._InitProgressRange(0.71, 0.99)
 			thirdPath := system.GetCategorySourceMap()[system.UnknownUpdate]
 			if utils.IsDir(thirdPath) {
