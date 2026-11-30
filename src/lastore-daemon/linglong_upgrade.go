@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"syscall"
 	"time"
 
 	"github.com/linuxdeepin/lastore-daemon/src/internal/system"
@@ -37,43 +38,53 @@ func (m *Manager) linglongUpgradeDeps(jobId string) error {
 	}
 
 	m.linglongLog(jobId, "starting linglong dependency upgrade")
-	m.updatePlatform.PostStatusMessage(updateplatform.StatusMessage{
-		Type:   "info",
-		Detail: "linglong dependency upgrade: starting",
-	}, false)
+	go func() {
+		m.updatePlatform.PostStatusMessage(updateplatform.StatusMessage{
+			Type:   "info",
+			Detail: "linglong dependency upgrade: starting",
+		}, false)
+	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), linglongUpgradeTimeout)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, llCliPath, "upgrade", "--deps-only")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	output, err := cmd.CombinedOutput()
 
 	if ctx.Err() == context.DeadlineExceeded {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		logger.Warningf("linglong deps upgrade timed out after %v", linglongUpgradeTimeout)
 		m.linglongLog(jobId, fmt.Sprintf("linglong dependency upgrade timed out after %v", linglongUpgradeTimeout))
-		m.updatePlatform.PostStatusMessage(updateplatform.StatusMessage{
-			Type:   "warning",
-			Detail: "linglong dependency upgrade: timed out",
-		}, false)
+		go func() {
+			m.updatePlatform.PostStatusMessage(updateplatform.StatusMessage{
+				Type:   "warning",
+				Detail: "linglong dependency upgrade: timed out",
+			}, false)
+		}()
 		return nil
 	}
 
 	if err != nil {
 		logger.Warningf("linglong deps upgrade failed: %v, output: %s", err, string(output))
 		m.linglongLog(jobId, fmt.Sprintf("linglong dependency upgrade failed: %v", err))
-		m.updatePlatform.PostStatusMessage(updateplatform.StatusMessage{
-			Type:   "warning",
-			Detail: fmt.Sprintf("linglong dependency upgrade: failed (%v)", err),
-		}, false)
+		go func() {
+			m.updatePlatform.PostStatusMessage(updateplatform.StatusMessage{
+				Type:   "warning",
+				Detail: fmt.Sprintf("linglong dependency upgrade: failed (%v)", err),
+			}, false)
+		}()
 		return nil
 	}
 
 	logger.Infof("linglong deps upgrade completed successfully, output: %s", string(output))
 	m.linglongLog(jobId, "linglong dependency upgrade completed successfully")
-	m.updatePlatform.PostStatusMessage(updateplatform.StatusMessage{
-		Type:   "info",
-		Detail: "linglong dependency upgrade: completed",
-	}, false)
+	go func() {
+		m.updatePlatform.PostStatusMessage(updateplatform.StatusMessage{
+			Type:   "info",
+			Detail: "linglong dependency upgrade: completed",
+		}, false)
+	}()
 	return nil
 }
 

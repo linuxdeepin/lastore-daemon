@@ -7,6 +7,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,6 +60,7 @@ func TestLinglongUpgradeDepsSuccess(t *testing.T) {
 	err := m.linglongUpgradeDeps("job-1")
 	assert.Nil(t, err)
 	assert.NotEmpty(t, *logs)
+	assert.True(t, containsLog(*logs, "completed successfully"))
 }
 
 func TestLinglongUpgradeDepsFailure(t *testing.T) {
@@ -68,6 +70,7 @@ func TestLinglongUpgradeDepsFailure(t *testing.T) {
 	err := m.linglongUpgradeDeps("job-1")
 	assert.Nil(t, err)
 	assert.NotEmpty(t, *logs)
+	assert.True(t, containsLog(*logs, "failed"))
 }
 
 func TestLinglongUpgradeDepsTimeout(t *testing.T) {
@@ -81,6 +84,7 @@ func TestLinglongUpgradeDepsTimeout(t *testing.T) {
 	err := m.linglongUpgradeDeps("job-1")
 	assert.Nil(t, err)
 	assert.NotEmpty(t, *logs)
+	assert.True(t, containsLog(*logs, "timed out"))
 }
 
 func TestLinglongUpgradeDepsNilImmutableManager(t *testing.T) {
@@ -89,4 +93,14 @@ func TestLinglongUpgradeDepsNilImmutableManager(t *testing.T) {
 
 	err := m.linglongUpgradeDeps("job-1")
 	assert.Nil(t, err)
+}
+
+// containsLog checks whether any entry in logs contains substr.
+func containsLog(logs []string, substr string) bool {
+	for _, l := range logs {
+		if strings.Contains(l, substr) {
+			return true
+		}
+	}
+	return false
 }
