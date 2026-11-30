@@ -50,10 +50,12 @@ func (m *Manager) linglongUpgradeDeps(jobId string) error {
 
 	cmd := exec.CommandContext(ctx, llCliPath, "upgrade", "--deps-only")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
 	output, err := cmd.CombinedOutput()
 
 	if ctx.Err() == context.DeadlineExceeded {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		logger.Warningf("linglong deps upgrade timed out after %v", linglongUpgradeTimeout)
 		m.linglongLog(jobId, fmt.Sprintf("linglong dependency upgrade timed out after %v", linglongUpgradeTimeout))
 		go func() {
