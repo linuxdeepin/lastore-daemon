@@ -66,15 +66,16 @@ const (
 	BackUpComplete   int = 6
 	StartInstall     int = 7
 
-	PreUpdateCheck    int = 101
-	PostUpdateCheck   int = 102
-	PreDownloadCheck  int = 103
-	PostDownloadCheck int = 104
-	PreBackupCheck    int = 105
-	PostBackupCheck   int = 106
-	PreUpgradeCheck   int = 107
-	MidUpgradeCheck   int = 108
-	PostUpgradeCheck  int = 109
+	PreUpdateCheck      int = 101
+	PostUpdateCheck     int = 102
+	PreDownloadCheck    int = 103
+	PostDownloadCheck   int = 104
+	PreBackupCheck      int = 105
+	PostBackupCheck     int = 106
+	PreUpgradeCheck     int = 107
+	MidUpgradeCheck     int = 108
+	PostUpgradeCheck    int = 109
+	LinglongDepsUpgrade int = 110
 )
 
 type ShellCheck struct {

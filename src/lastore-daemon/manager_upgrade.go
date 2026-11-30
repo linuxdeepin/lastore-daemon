@@ -524,6 +524,7 @@ func (m *Manager) distUpgrade(sender dbus.Sender, mode system.UpdateType,
 					}
 				}
 				m.preRunningHook(needChangeGrub, mode)
+				_ = m.linglongUpgradeDeps(job.Id)
 				return nil
 			},
 			string(system.FailedStatus): func() error {
