@@ -109,33 +109,10 @@ func (m *Manager) distUpgradePartly(sender dbus.Sender, origin system.UpdateType
 		return "/", dbusutil.ToError(createJobErr)
 	}
 	why := Tr("Backing up and installing updates...")
-	var inhibitHeld bool
-	inhibit := func(enable bool) {
-		logger.Infof("DistUpgradePartly:handle inhibit:%v held:%v", enable, inhibitHeld)
-		if enable {
-			if inhibitHeld {
-				return
-			}
-			_, err := sharedInhibitAcquire(why)
-			if err != nil {
-				logger.Infof("DistUpgradePartly:prevent shutdown failed: err:%v\n", err)
-				return
-			}
-			logger.Info("DistUpgradePartly:prevent shutdown")
-			inhibitHeld = true
-		} else {
-			if !inhibitHeld {
-				return
-			}
-			err := sharedInhibitRelease()
-			if err != nil {
-				logger.Infof("DistUpgradePartly:enable shutdown failed: err:%v\n", err)
-				return
-			}
-			logger.Info("DistUpgradePartly:enable shutdown")
-			inhibitHeld = false
-		}
-	}
+	// 备份 job 和升级 job 各自持有独立的关机抑制守卫，避免备份 job 的结束
+	// 释放掉升级 job 已获取的抑制。
+	backupInhibit := newInhibitGuard(why)
+	upgradeInhibit := newInhibitGuard(why)
 	// 开始更新job
 	startUpgrade := func() error {
 		m.inhibitAutoQuitCountSub()
@@ -158,23 +135,42 @@ func (m *Manager) distUpgradePartly(sender dbus.Sender, origin system.UpdateType
 
 	// 对hook进行包装:增加关机阻塞的控制
 	upgradeJob.wrapPreHooks(map[string]func() error{
+		string(system.ReadyStatus): func() error {
+			// 新一轮流程开始(重试/继续)，允许重新获取关机抑制
+			upgradeInhibit.reset()
+			return nil
+		},
 		string(system.EndStatus): func() error {
 			logger.Info("DistUpgradePartly:run wrap end hook")
+			// job 结束(包括被 CleanJob 取消)时释放关机抑制
+			upgradeInhibit.release()
+			// job 结束后不会再有后续 job 时(含被 CleanJob 取消，此时 next 会被清空)，
+			// 若 UpgradeStatus 仍为 running 则恢复。多仓库串联时 startJob 正常成功后
+			// next 不为空，后续 endJob 仍会执行，不能提前重置。
+			if !upgradeJob.hasNext() {
+				m.resetUpgradeRunningStatus()
+			}
+			return nil
+		},
+		string(system.PausedStatus): func() error {
+			logger.Info("DistUpgradePartly:run wrap paused hook")
+			// job 被暂停时升级已中止，释放关机抑制
+			upgradeInhibit.release()
 			return nil
 		},
 		string(system.SucceedStatus): func() error {
 			logger.Info("DistUpgradePartly:run wrap success hook")
-			inhibit(false)
+			upgradeInhibit.release()
 			return nil
 		},
 		string(system.FailedStatus): func() error {
 			logger.Info("DistUpgradePartly:run wrap failed hook")
-			inhibit(false)
+			upgradeInhibit.release()
 			return nil
 		},
 		string(system.RunningStatus): func() error {
 			logger.Info("DistUpgradePartly:run wrap running hook")
-			inhibit(true)
+			upgradeInhibit.acquire()
 			return nil
 		},
 	})
@@ -196,6 +192,21 @@ func (m *Manager) distUpgradePartly(sender dbus.Sender, origin system.UpdateType
 		}
 		backupJob.next = upgradeJob
 		backupJob.setPreHooks(map[string]func() error{
+			string(system.ReadyStatus): func() error {
+				// 新一轮流程开始(重试)，允许重新获取关机抑制
+				backupInhibit.reset()
+				return nil
+			},
+			string(system.EndStatus): func() error {
+				// 备份 job 结束(包括被 CleanJob 取消)时释放关机抑制
+				backupInhibit.release()
+				return nil
+			},
+			string(system.PausedStatus): func() error {
+				// 备份 job 被暂停时释放关机抑制
+				backupInhibit.release()
+				return nil
+			},
 			string(system.RunningStatus): func() error {
 				// 每次开始更新前，清理之前记录的日志文件
 				_ = os.RemoveAll(logTmpPath)
@@ -208,7 +219,7 @@ func (m *Manager) distUpgradePartly(sender dbus.Sender, origin system.UpdateType
 				if err != nil {
 					return fmt.Errorf("failed to open file %s: %v", logTmpPath, err)
 				}
-				inhibit(true)
+				backupInhibit.acquire()
 				m.statusManager.SetABStatus(mode, system.BackingUp, system.NoABError)
 				// 设置UpdateStatus为WaitRunUpgrade，隐藏更新并关机/重启按钮
 				m.statusManager.SetUpdateStatus(mode, system.WaitRunUpgrade)
@@ -254,7 +265,7 @@ func (m *Manager) distUpgradePartly(sender dbus.Sender, origin system.UpdateType
 					EventStatus:  true,
 					EventContent: "backup successfully completed",
 				})
-				inhibit(false)
+				backupInhibit.release()
 
 				checkType := dut.PostBackupCheck
 				if systemErr := dut.CheckSystem(checkType, nil, m.jobManager.handleJobProgressInfo); systemErr != nil {
@@ -288,7 +299,7 @@ func (m *Manager) distUpgradePartly(sender dbus.Sender, origin system.UpdateType
 				})
 				// 备份失败时重置UpdateStatus为CanUpgrade，让用户可以重新操作
 				m.statusManager.SetUpdateStatus(mode, system.CanUpgrade)
-				inhibit(false)
+				backupInhibit.release()
 				msg := gettext.Tr("Backup failed!")
 				action := []string{"backup", gettext.Tr("Back Up Again"), "continue", gettext.Tr("Proceed to Update")}
 				hints := map[string]dbus.Variant{
@@ -576,6 +587,14 @@ func (m *Manager) distUpgrade(sender dbus.Sender, mode system.UpdateType,
 				_ = m.preFailedHook(job, mode, uuid)
 				return nil
 			},
+			string(system.EndStatus): func() error {
+				// job 结束后不会再有后续 job 时(含被 CleanJob 取消，此时 next 会被清空)，
+				// 若 UpgradeStatus 仍为 running 则恢复，避免重启后误报更新失败。
+				if !endJob.hasNext() {
+					m.resetUpgradeRunningStatus()
+				}
+				return nil
+			},
 		})
 
 		endJob.setAfterHooks(map[string]func() error{
@@ -682,6 +701,18 @@ func (m *Manager) preRunningHook(needChangeGrub bool, mode system.UpdateType) {
 	// 替换cache文件,防止更新失败后os-version是错误的
 	if mode&system.SystemUpdate != 0 {
 		m.updatePlatform.ReplaceVersionCache()
+	}
+}
+
+// resetUpgradeRunningStatus 在更新 job 未经成功/失败收尾就结束(如被 CleanJob 取消)时，
+// 恢复 UpgradeStatus，避免守护进程无法自动退出，或重启后误报更新失败。
+func (m *Manager) resetUpgradeRunningStatus() {
+	if m.config.UpgradeStatus.Status != system.UpgradeRunning {
+		return
+	}
+	err := m.config.SetUpgradeStatusAndReason(system.UpgradeStatusAndReason{Status: system.UpgradeReady, ReasonCode: system.NoError})
+	if err != nil {
+		logger.Warning(err)
 	}
 }
 

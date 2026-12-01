@@ -19,6 +19,20 @@ func TestGetPackagesPathList_NonexistentDir(t *testing.T) {
 	assert.Nil(t, result)
 }
 
+func TestResetUpgradeRunningStatus(t *testing.T) {
+	m := &Manager{config: newTestConfig(t)}
+
+	// 更新 job 在 Running 之后被取消，恢复为 ready，避免重启后误报更新失败
+	m.config.UpgradeStatus.Status = system.UpgradeRunning
+	m.resetUpgradeRunningStatus()
+	assert.Equal(t, system.UpgradeReady, m.config.UpgradeStatus.Status)
+
+	// 已经处于 failed 时不能被覆盖
+	m.config.UpgradeStatus.Status = system.UpgradeFailed
+	m.resetUpgradeRunningStatus()
+	assert.Equal(t, system.UpgradeFailed, m.config.UpgradeStatus.Status)
+}
+
 func TestGenRepoInfo_NonexistentDir(t *testing.T) {
 	result := genRepoInfo(system.SystemUpdate, "/nonexistent/path/12345")
 	assert.Nil(t, result)

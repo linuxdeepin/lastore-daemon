@@ -230,3 +230,84 @@ func TestTransitionJobStateInhibitSignal(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, system.EndStatus, j.Status)
 }
+
+// pre-hook 执行期间 PropsMu 被释放，CleanJob/PauseJob 等并发操作可能改变状态。
+// 此时不能再把状态覆盖回目标状态。
+func TestTransitionJobStateAbortsWhenStateChangedDuringPreHook(t *testing.T) {
+	j := &Job{Id: "id", Status: system.ReadyStatus}
+	j.setPreHooks(map[string]func() error{
+		string(system.RunningStatus): func() error {
+			j.Status = system.EndStatus
+			return nil
+		},
+	})
+	j.PropsMu.Lock()
+	defer j.PropsMu.Unlock()
+	err := TransitionJobState(j, system.RunningStatus)
+	assert.ErrorIs(t, err, errJobStateChanged)
+	assert.Equal(t, system.EndStatus, j.Status)
+}
+
+// 并发调用已经完成相同迁移时(如重复的进度上报)，不再重复执行后续流程。
+func TestTransitionJobStateSkipsWhenTargetReachedDuringPreHook(t *testing.T) {
+	j := &Job{Id: "id", Status: system.ReadyStatus}
+	j.setPreHooks(map[string]func() error{
+		string(system.RunningStatus): func() error {
+			j.Status = system.RunningStatus
+			return nil
+		},
+	})
+	j.PropsMu.Lock()
+	defer j.PropsMu.Unlock()
+	err := TransitionJobState(j, system.RunningStatus)
+	assert.NoError(t, err)
+	assert.Equal(t, system.RunningStatus, j.Status)
+}
+
+func TestStartSystemJobCancelledDuringPreHook(t *testing.T) {
+	jm := newTestJobManager()
+	job := NewJob(newTestService(), "upgrade-job", "", nil, system.DistUpgradeJobType, LockQueue, nil)
+	assert.NoError(t, jm.queues[LockQueue].Add(job))
+
+	job.setPreHooks(map[string]func() error{
+		string(system.RunningStatus): func() error {
+			done := make(chan struct{})
+			go func() {
+				_ = jm.CleanJob(job.Id)
+				close(done)
+			}()
+			<-done
+			return nil
+		},
+	})
+
+	sys := &fakeSystem{}
+	err := StartSystemJob(sys, job)
+	assert.ErrorIs(t, err, errJobStateChanged)
+	assert.Equal(t, system.EndStatus, job.Status)
+	assert.Empty(t, sys.calledMethod)
+}
+
+func TestStartSystemJobPausedDuringPreHook(t *testing.T) {
+	jm := newTestJobManager()
+	job := NewJob(newTestService(), "upgrade-job", "", nil, system.DistUpgradeJobType, LockQueue, nil)
+	assert.NoError(t, jm.queues[LockQueue].Add(job))
+
+	job.setPreHooks(map[string]func() error{
+		string(system.RunningStatus): func() error {
+			done := make(chan struct{})
+			go func() {
+				_ = jm.PauseJob(job.Id)
+				close(done)
+			}()
+			<-done
+			return nil
+		},
+	})
+
+	sys := &fakeSystem{}
+	err := StartSystemJob(sys, job)
+	assert.ErrorIs(t, err, errJobStateChanged)
+	assert.Equal(t, system.PausedStatus, job.Status)
+	assert.Empty(t, sys.calledMethod)
+}

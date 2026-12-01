@@ -44,33 +44,7 @@ func (m *Manager) checkUpgrade(sender dbus.Sender, checkMode system.UpdateType, 
 		m.rebootTimeoutTimer.Stop()
 	}
 	why := Tr("Checking and installing updates...")
-	var inhibitHeld bool
-	inhibit := func(enable bool) {
-		logger.Infof("handle inhibit:%v held:%v", enable, inhibitHeld)
-		if enable {
-			if inhibitHeld {
-				return
-			}
-			_, err := sharedInhibitAcquire(why)
-			if err != nil {
-				logger.Infof("checkUpgrade:prevent shutdown failed: err:%v\n", err)
-				return
-			}
-			logger.Info("checkUpgrade:prevent shutdown")
-			inhibitHeld = true
-		} else {
-			if !inhibitHeld {
-				return
-			}
-			err := sharedInhibitRelease()
-			if err != nil {
-				logger.Infof("checkUpgrade:enable shutdown failed: err:%v\n", err)
-				return
-			}
-			logger.Info("checkUpgrade:enable shutdown")
-			inhibitHeld = false
-		}
-	}
+	inhibit := newInhibitGuard(why)
 	var job *Job
 	var isExist bool
 	var err error
@@ -104,10 +78,25 @@ func (m *Manager) checkUpgrade(sender dbus.Sender, checkMode system.UpdateType, 
 		},
 	})
 	job.setPreHooks(map[string]func() error{
+		string(system.ReadyStatus): func() error {
+			// 新一轮流程开始(重试)，允许重新获取关机抑制
+			inhibit.reset()
+			return nil
+		},
+		string(system.EndStatus): func() error {
+			// job 结束(包括被 CleanJob 取消)时释放关机抑制
+			inhibit.release()
+			return nil
+		},
+		string(system.PausedStatus): func() error {
+			// job 被暂停时释放关机抑制
+			inhibit.release()
+			return nil
+		},
 		string(system.RunningStatus): func() error {
 			// 起个go和job并行
 			go setFakeProgress(0.9)
-			inhibit(true)
+			inhibit.acquire()
 			return nil
 		},
 		string(system.FailedStatus): func() error {
@@ -132,7 +121,7 @@ func (m *Manager) checkUpgrade(sender dbus.Sender, checkMode system.UpdateType, 
 				})
 				m.reportLog(upgradeStatusReport, false, job.Description)
 			}()
-			inhibit(false)
+			inhibit.release()
 			err = m.delRebootCheckOption(all)
 			if err != nil {
 				logger.Warning(err)
@@ -144,7 +133,7 @@ func (m *Manager) checkUpgrade(sender dbus.Sender, checkMode system.UpdateType, 
 			return nil
 		},
 		string(system.SucceedStatus): func() error {
-			inhibit(false)
+			inhibit.release()
 			switch checkOrder {
 			case firstCheck:
 				// ps: 去掉第一次检查，此时如果重启，那么再次启动时不会再进行该检查

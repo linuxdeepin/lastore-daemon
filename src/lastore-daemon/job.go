@@ -425,3 +425,11 @@ func (j *Job) HasStatus(status system.Status) bool {
 	defer j.PropsMu.RUnlock()
 	return j.Status == status
 }
+
+// hasNext 返回 job 是否还有后续串联 job。
+// CleanJob 会在持有 PropsMu 时清空 next，pre-hook 中需通过此方法读取以避免数据竞争。
+func (j *Job) hasNext() bool {
+	j.PropsMu.RLock()
+	defer j.PropsMu.RUnlock()
+	return j.next != nil
+}

@@ -486,6 +486,12 @@ func (jm *JobManager) startJobsInQueue(queue *JobQueue) {
 
 		err := StartSystemJob(jm.system, job)
 		if err != nil {
+			if errors.Is(err, errJobStateChanged) {
+				// job 在启动过程中被 CleanJob/PauseJob 等并发操作改变了状态，
+				// 不能派发系统任务，也不能覆盖为 Failed 状态。
+				logger.Infof("StartSystemJob aborted for job %v: %v", job, err)
+				continue
+			}
 			logger.Errorf("StartSystemJob failed %v :%v\n", job, err)
 			var jobErr *system.JobError
 			ok := errors.As(err, &jobErr)

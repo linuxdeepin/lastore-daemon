@@ -354,6 +354,33 @@ func TestJobManagerStartJobsInQueueNonJobErrorRetry(t *testing.T) {
 	assert.Equal(t, system.FailedStatus, job.Status)
 }
 
+// job 在 Running pre-hook 中被取消后，startJobsInQueue 不能继续派发系统任务，
+// 也不能把已变为 End 的 job 标记为 Failed。
+func TestJobManagerStartJobsInQueueJobCancelledDuringPreHook(t *testing.T) {
+	old := NotUseDBus
+	NotUseDBus = false
+	defer func() { NotUseDBus = old }()
+
+	jm := newTestJobManager()
+	sys := &fakeSystem{}
+	jm.system = sys
+	job := NewJob(newTestService(), "job-1", "", nil, system.DownloadJobType, DownloadQueue, nil)
+	job.retry = 0
+	require.NoError(t, jm.queues[DownloadQueue].Add(job))
+	job.setPreHooks(map[string]func() error{
+		string(system.RunningStatus): func() error {
+			return jm.CleanJob(job.Id)
+		},
+	})
+
+	jm.startJobsInQueue(jm.queues[DownloadQueue])
+
+	assert.Equal(t, system.EndStatus, job.Status)
+	assert.Empty(t, sys.calledMethod)
+	assert.Empty(t, job.Description)
+	assert.Empty(t, job.errLogPath)
+}
+
 func TestJobManagerHandleJobProgressInfoWithLog(t *testing.T) {
 	jm := newTestJobManager()
 	captured := ""

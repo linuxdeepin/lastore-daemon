@@ -5,10 +5,15 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/linuxdeepin/lastore-daemon/src/internal/system"
 )
+
+// errJobStateChanged 表示 pre-hook 执行期间(PropsMu 被释放)，job 的状态已被
+// 并发操作(如 CleanJob/PauseJob)改变，当前的状态迁移必须放弃。
+var errJobStateChanged = errors.New("job state changed during pre hook")
 
 // StartSystemJob start job
 // 1. Dispatch Job by type
@@ -113,6 +118,7 @@ func TransitionJobState(j *Job, to system.Status) error {
 	if !ValidTransitionJobState(j.Status, to) {
 		return fmt.Errorf("can't transition the status of Job(id=%s) %q to %q", j.Id, j.Status, to)
 	}
+	from := j.Status
 	// 如果是连续下载的job,那么running->succeed或succeed->end不需要发信号
 	if j.next != nil && ((j.Status == system.SucceedStatus && to == system.EndStatus) || (j.Status == system.RunningStatus && to == system.SucceedStatus)) {
 		inhibitSignalEmit = true
@@ -127,6 +133,17 @@ func TransitionJobState(j *Job, to system.Status) error {
 		j.PropsMu.Unlock()
 		err := hookFn()
 		j.PropsMu.Lock()
+		// hookFn 执行期间释放了 PropsMu，job 状态可能已被并发操作(CleanJob/PauseJob 等)改变。
+		// 此时既不能把状态覆盖回 to(否则会出现"取消成功后任务继续运行")，也不能继续走后续流程。
+		if j.Status != from {
+			if j.Status == to {
+				// 状态已被并发调用迁移到目标状态(如重复的进度上报)，无需重复执行后续流程
+				logger.Infof("job %q already transitioned from %q to %q during pre hook", j.Id, from, to)
+				return nil
+			}
+			logger.Warningf("job %q was transitioned from %q to %q during pre hook, abort transition to %q", j.Id, from, j.Status, to)
+			return fmt.Errorf("%w: job %q from %q to %q (target %q)", errJobStateChanged, j.Id, from, j.Status, to)
+		}
 		// 在切换running和success状态时触发一些检查，如果出错，需要终止并返回error
 		if (to == system.RunningStatus || to == system.SucceedStatus) && err != nil {
 			logger.Warningf("pre hook failed for job %q (state: %s): %v", j.Id, to, err)
