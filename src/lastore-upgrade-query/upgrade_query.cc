@@ -112,9 +112,50 @@ UpgradePackage GetUpgradePackage(pkgCacheFile &Cache, pkgRecords &Recs,
     return result;
 }
 
+// recordExtraPackages 把额外包显式标记为安装。
+//
+// 额外包不在依赖关系内，apt 的升级计算不会选中它们：即使对应的 deb 已经存在，
+// 也不会出现在模拟计划里，安装阶段自然也不会安装。这里逐个标记，让它们进入
+// 同一份最终列表。无法定位或没有候选版本的包名只记录到 stderr，不影响其余包。
+static void recordExtraPackages(pkgCacheFile &Cache,
+                                const std::vector<std::string> &extra_packages)
+{
+    for (const auto &name : extra_packages)
+    {
+        pkgCache::GrpIterator grp = Cache->FindGrp(name.c_str());
+        if (grp.end())
+        {
+            std::cerr << "Extra package not found in any source: " << name << std::endl;
+            continue;
+        }
+
+        pkgCache::PkgIterator pkg = grp.FindPreferredPkg();
+        if (pkg.end())
+        {
+            std::cerr << "No installable architecture for extra package: " << name << std::endl;
+            continue;
+        }
+
+        pkgCache::VerIterator candVer = Cache->GetCandidateVersion(pkg);
+        if (candVer.end())
+        {
+            std::cerr << "No candidate version for extra package: " << name << std::endl;
+            continue;
+        }
+
+        // 保留已安装的版本：额外包只在未安装时需要安装。
+        if (!pkg.CurrentVer().end())
+            continue;
+
+        if (!Cache->MarkInstall(pkg, true))
+            std::cerr << "Failed to mark extra package for install: " << name << std::endl;
+    }
+}
+
 std::vector<UpgradePackage> GetUpgradePackages(const std::string &sourcelist,
                                                const std::string &sourceparts,
-                                               bool allow_downgrades)
+                                               bool allow_downgrades,
+                                               const std::vector<std::string> &extra_packages)
 {
     std::vector<UpgradePackage> result;
     if (!pkgInitConfig(*_config)) {
@@ -149,6 +190,7 @@ std::vector<UpgradePackage> GetUpgradePackages(const std::string &sourcelist,
     }
 
     APT::Upgrade::Upgrade(*Cache, APT::Upgrade::ALLOW_EVERYTHING);
+    recordExtraPackages(Cache, extra_packages);
     Cache->MarkAndSweep();
 
     pkgRecords Recs(Cache);
