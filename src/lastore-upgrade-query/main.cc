@@ -11,6 +11,9 @@ int main(int argc, char **argv)
     std::string sourcepart = "";
     bool outputJson = false;
     bool allowDowngrades = false;
+    // 额外包：由调用方（lastore-daemon）按环境条件筛选后传入，这里只负责把它们
+    // 并进最终的下载与安装列表，不重新解析基线包。
+    std::vector<std::string> extraPackages;
 
     // Support customizing sourcelist path via command line arguments
     for (int i = 1; i < argc; i++) {
@@ -23,20 +26,23 @@ int main(int argc, char **argv)
             outputJson = true;
         } else if (arg == "--allow-downgrades") {
             allowDowngrades = true;
+        } else if (arg == "--extra-package" && i + 1 < argc) {
+            extraPackages.emplace_back(argv[++i]);
         } else if (arg == "--help" || arg == "-h") {
             std::cout << "Usage: " << argv[0] << " [options]\n"
                       << "Options:\n"
-                      << "  --sourcelist <file>   Specify custom sources.list file path\n"
-                      << "  --sourceparts <dir>   Specify custom sources.list.d directory path\n"
-                      << "  -j, --json           Output results in JSON format\n"
-                      << "  --allow-downgrades   Allow downgrade installation\n"
-                      << "  --help, -h           Show this help message\n";
+                      << "  --sourcelist <file>       Specify custom sources.list file path\n"
+                      << "  --sourceparts <dir>       Specify custom sources.list.d directory path\n"
+                      << "  -j, --json               Output results in JSON format\n"
+                      << "  --allow-downgrades       Allow downgrade installation\n"
+                      << "  --extra-package <name>   Mark an extra package for install (repeatable)\n"
+                      << "  --help, -h               Show this help message\n";
             return 0;
         }
     }
 
     std::vector<UpgradePackage> packages =
-            GetUpgradePackages(sourcelist, sourcepart, allowDowngrades);
+            GetUpgradePackages(sourcelist, sourcepart, allowDowngrades, extraPackages);
 
     std::string reason;
     for (const auto &pkgItem : packages) {
