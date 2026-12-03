@@ -124,10 +124,12 @@ const (
 	OnlySecurityUpdate UpdateType = 1 << 4 // 仅安全仓库更新，已经废弃，用于处理历史版本升级后的兼容问题
 	OtherSystemUpdate  UpdateType = 1 << 5 // 其他来源系统的仓库更新:对应dconfig non-unknown-sources 字段去掉商店和安全仓库,通常为驱动、hwe仓库(hwe仓库应该从平台获取)，检查该仓库，不显示更新内容
 
-	AllCheckUpdate   = SystemUpdate | AppStoreUpdate | SecurityUpdate | UnknownUpdate | OtherSystemUpdate | AppendUpdate // 所有需要检查的仓库 TODO 该字段变动，需要检查所有使用者
-	AllInstallUpdate = SystemUpdate | SecurityUpdate | UnknownUpdate                                                     // 所有控制中心需要显示的仓库
+	AllCheckUpdate   = SystemUpdate | AppStoreUpdate | SecurityUpdate | UnknownUpdate | OtherSystemUpdate | AppendUpdate | AppStoreIntranetUpdate // 所有需要检查的仓库 TODO 该字段变动，需要检查所有使用者
+	AllInstallUpdate = SystemUpdate | SecurityUpdate | UnknownUpdate                                                                              // 所有控制中心需要显示的仓库
 
 	AppendUpdate UpdateType = 1 << 7 // 追加仓库/etc/deepin/lastore-daemon/sources.list.d/ 用于打印管理追加离线包.检查该仓库,不显示更新内容
+
+	AppStoreIntranetUpdate UpdateType = 1 << 8 // 内网应用商店更新
 )
 
 func (m UpdateType) JobType() string {
@@ -167,6 +169,7 @@ func AllUpdateType() []UpdateType {
 		UnknownUpdate,
 		OtherSystemUpdate,
 		AppendUpdate,
+		AppStoreIntranetUpdate,
 	}
 }
 
@@ -179,6 +182,7 @@ func AllCheckUpdateType() []UpdateType {
 		UnknownUpdate,
 		OtherSystemUpdate,
 		AppendUpdate,
+		AppStoreIntranetUpdate,
 	}
 }
 
@@ -194,11 +198,12 @@ func AllInstallUpdateType() []UpdateType {
 const (
 	OriginSourceFile = "/etc/apt/sources.list"
 
-	AppStoreList       = "appstore.list"
-	UnstableSourceList = "deepin-unstable-source.list"
-	HweSourceList      = "hwe.list"
-	DriverList         = "driver.list"
-	SecurityList       = "security.list"
+	AppStoreList         = "appstore.list"
+	AppStoreIntranetList = "appstore_intranet.list"
+	UnstableSourceList   = "deepin-unstable-source.list"
+	HweSourceList        = "hwe.list"
+	DriverList           = "driver.list"
+	SecurityList         = "security.list"
 
 	AppStoreSourceFile = "/etc/apt/sources.list.d/" + AppStoreList
 	UnstableSourceFile = "/etc/apt/sources.list.d/" + UnstableSourceList
@@ -209,6 +214,9 @@ const (
 // 仓库目录路径提取为变量以便测试注入临时目录。
 var (
 	OriginSourceDir = "/etc/apt/sources.list.d"
+
+	// AppStoreIntranetSourceFile 内网商店源文件，提取为变量以便测试注入。
+	AppStoreIntranetSourceFile = "/etc/apt/sources.list.d/" + AppStoreIntranetList
 
 	SoftLinkSystemSourceDir = "/var/lib/lastore/SystemSource.d" // 系统更新仓库
 	SecuritySourceDir       = "/var/lib/lastore/SecuritySource.d"
@@ -234,12 +242,13 @@ func SetSystemUpdate(platform bool) {
 // GetCategorySourceMap 缺省更新类型与对应仓库的map
 func GetCategorySourceMap() map[UpdateType]string {
 	return map[UpdateType]string{
-		SystemUpdate:      SystemUpdateSource,
-		AppStoreUpdate:    AppStoreSourceFile,
-		SecurityUpdate:    SecuritySourceDir,
-		UnknownUpdate:     UnknownSourceDir,
-		OtherSystemUpdate: OtherSystemSourceDir,
-		AppendUpdate:      AppendSourceDir,
+		SystemUpdate:           SystemUpdateSource,
+		AppStoreUpdate:         AppStoreSourceFile,
+		SecurityUpdate:         SecuritySourceDir,
+		UnknownUpdate:          UnknownSourceDir,
+		OtherSystemUpdate:      OtherSystemSourceDir,
+		AppendUpdate:           AppendSourceDir,
+		AppStoreIntranetUpdate: AppStoreIntranetSourceFile,
 	}
 }
 
@@ -479,6 +488,7 @@ func UpdateUnknownSourceDir(nonUnknownList strv.Strv) error {
 	if len(nonUnknownList) == 0 {
 		nonUnknownList = strv.Strv{
 			AppStoreList,
+			AppStoreIntranetList,
 			SecurityList,
 			DriverList,
 			UnstableSourceList,
@@ -487,10 +497,17 @@ func UpdateUnknownSourceDir(nonUnknownList strv.Strv) error {
 	}
 	for _, fileInfo := range sourceDirFileInfos {
 		name := fileInfo.Name()
-		if strings.HasSuffix(name, ".list") {
-			if !nonUnknownList.Contains(name) {
-				unknownSourceFilePaths = append(unknownSourceFilePaths, filepath.Join(OriginSourceDir, name))
-			}
+		if !strings.HasSuffix(name, ".list") {
+			continue
+		}
+		// appstore_intranet.list 由 AppStoreIntranetUpdate 单独管理。
+		// 即使 non-unknown-sources 尚未包含该项(如使用旧配置升级),也不能再作为未知来源,
+		// 否则组装 apt 源目录时会与独立源重复。
+		if name == AppStoreIntranetList {
+			continue
+		}
+		if !nonUnknownList.Contains(name) {
+			unknownSourceFilePaths = append(unknownSourceFilePaths, filepath.Join(OriginSourceDir, name))
 		}
 	}
 
