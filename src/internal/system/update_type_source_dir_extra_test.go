@@ -26,6 +26,7 @@ func overrideDirVars(t *testing.T) {
 	oldCustom := CustomSourceDir
 	oldLastore := LastoreSourcesPath
 	oldSystemUpdate := SystemUpdateSource
+	oldAppStoreIntranet := AppStoreIntranetSourceFile
 
 	OriginSourceDir = filepath.Join(dir, "sources.list.d")
 	SoftLinkSystemSourceDir = filepath.Join(dir, "SystemSource.d")
@@ -35,6 +36,7 @@ func overrideDirVars(t *testing.T) {
 	CustomSourceDir = filepath.Join(dir, "sources.list.d-custom")
 	LastoreSourcesPath = filepath.Join(dir, "sources.list")
 	SystemUpdateSource = SoftLinkSystemSourceDir
+	AppStoreIntranetSourceFile = filepath.Join(OriginSourceDir, AppStoreIntranetList)
 
 	t.Cleanup(func() {
 		OriginSourceDir = oldOrigin
@@ -45,6 +47,7 @@ func overrideDirVars(t *testing.T) {
 		CustomSourceDir = oldCustom
 		LastoreSourcesPath = oldLastore
 		SystemUpdateSource = oldSystemUpdate
+		AppStoreIntranetSourceFile = oldAppStoreIntranet
 	})
 }
 
@@ -120,6 +123,70 @@ func TestUpdateUnknownSourceDir(t *testing.T) {
 	assert.True(t, isSymlink(filepath.Join(UnknownSourceDir, "custom.list")))
 	// appstore.list 在默认 known 列表,不应创建软链接
 	assert.False(t, isSymlink(filepath.Join(UnknownSourceDir, "appstore.list")))
+}
+
+func TestUpdateUnknownSourceDirAppStoreIntranetIsKnown(t *testing.T) {
+	overrideDirVars(t)
+
+	require.NoError(t, os.MkdirAll(OriginSourceDir, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(OriginSourceDir, AppStoreIntranetList),
+		[]byte("deb http://intranet.example.com/appstore beige appstore\n"), 0644))
+
+	// 模拟升级后仍使用旧 non-unknown-sources 配置(不含 appstore_intranet.list)的场景
+	err := UpdateUnknownSourceDir(strv.Strv{AppStoreList, SecurityList, DriverList, UnstableSourceList, HweSourceList})
+	require.NoError(t, err)
+
+	// appstore_intranet.list 由 AppStoreIntranetUpdate 单独管理,不能落入未知来源
+	assert.False(t, isSymlink(filepath.Join(UnknownSourceDir, AppStoreIntranetList)))
+}
+
+func TestCustomSourceWrapperAppStoreIntranet(t *testing.T) {
+	var gotPath string
+	err := CustomSourceWrapper(AppStoreIntranetUpdate, func(path string, unref func()) error {
+		gotPath = path
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, AppStoreIntranetSourceFile, gotPath)
+}
+
+func TestCustomSourceWrapperIncludesAppStoreIntranetOnce(t *testing.T) {
+	overrideDirVars(t)
+	redirectRuntimeDir(t)
+
+	require.NoError(t, os.MkdirAll(OriginSourceDir, 0755))
+	require.NoError(t, os.WriteFile(AppStoreIntranetSourceFile,
+		[]byte("deb http://intranet.example.com/appstore beige appstore\n"), 0644))
+
+	// 模拟升级后仍使用不包含 appstore_intranet.list 的旧 non-unknown-sources 配置
+	require.NoError(t, UpdateUnknownSourceDir(strv.Strv{AppStoreList, SecurityList, DriverList, UnstableSourceList, HweSourceList}))
+
+	var names []string
+	// 必须带上 UnknownUpdate：修复前 appstore_intranet.list 会同时出现在
+	// unknownSource.d 和独立内网商店源中，这里才能覆盖重名源导致的重复/冲突路径。
+	err := CustomSourceWrapper(SystemUpdate|UnknownUpdate|AppStoreIntranetUpdate, func(path string, unref func()) error {
+		entries, e := os.ReadDir(path)
+		require.NoError(t, e)
+		for _, entry := range entries {
+			names = append(names, entry.Name())
+		}
+		if unref != nil {
+			unref()
+		}
+		return nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 1, countName(names, AppStoreIntranetList), "appstore_intranet.list should be linked exactly once, got %v", names)
+}
+
+func countName(names []string, target string) int {
+	count := 0
+	for _, name := range names {
+		if name == target {
+			count++
+		}
+	}
+	return count
 }
 
 func TestUpdateOtherSystemSourceDir(t *testing.T) {

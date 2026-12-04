@@ -128,6 +128,16 @@ func (m *Manager) beforeUpdateSourceEnvCheck() (bool, string) {
 	return status, errMsg
 }
 
+// getUpdateSourceType 返回检查更新时需要刷新 apt 索引的仓库类型集合。
+// 内网升级平台只用系统源做系统更新，但内网商店仓库也需要在这里刷新索引，
+// 否则安装 appstore_intranet.list 中的包时会因索引缺失而找不到。
+func getUpdateSourceType(intranetUpdate bool) system.UpdateType {
+	if intranetUpdate {
+		return system.SystemUpdate | system.AppStoreIntranetUpdate
+	}
+	return system.AllCheckUpdate
+}
+
 // updateSource 检查更新主要步骤:1.从更新平台获取数据并解析;2.apt update;3.最终可更新内容确定(模拟安装的方式);4.数据上报;
 // 任务进度划分: 0-10%-80%-90%-100%
 func (m *Manager) updateSource(sender dbus.Sender) (*Job, error) {
@@ -180,12 +190,7 @@ func (m *Manager) updateSource(sender dbus.Sender) (*Job, error) {
 	m.jobManager.dispatch() // 解决 bug 59351问题（防止CreatJob获取到状态为end但是未被删除的job）
 	var job *Job
 	var isExist bool
-	var updateType system.UpdateType
-	if m.config.IntranetUpdate {
-		updateType = system.SystemUpdate //Intranet updates are limited to system updates only
-	} else {
-		updateType = system.AllCheckUpdate
-	}
+	updateType := getUpdateSourceType(m.config.IntranetUpdate)
 	err = system.CustomSourceWrapper(updateType, func(path string, unref func()) error {
 		m.do.Lock()
 		defer m.do.Unlock()
@@ -902,7 +907,7 @@ func handleUpdateSourceFailed(j *Job) {
 		j.retry = retry
 	}
 	retryMap := map[int]system.UpdateType{
-		1: system.SystemUpdate | system.SecurityUpdate | system.AppendUpdate,
+		1: system.SystemUpdate | system.SecurityUpdate | system.AppendUpdate | system.AppStoreIntranetUpdate,
 	}
 	updateType := retryMap[retry]
 	err := system.CustomSourceWrapper(updateType, func(path string, unref func()) error {
