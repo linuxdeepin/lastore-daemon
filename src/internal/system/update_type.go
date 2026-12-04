@@ -129,6 +129,8 @@ const (
 
 	AppendUpdate UpdateType = 1 << 7 // 追加仓库/etc/deepin/lastore-daemon/sources.list.d/ 用于打印管理追加离线包.检查该仓库,不显示更新内容
 
+	// AppStoreIntranetUpdate 内网应用商店仓库，仅用于组装 apt 源目录(安装/检查更新)。
+	// 它不进入 AllInstallUpdateType，不参与更新任务与状态分类，因此没有对应的 JobType。
 	AppStoreIntranetUpdate UpdateType = 1 << 8 // 内网应用商店更新
 )
 
