@@ -1,0 +1,9 @@
+DPkg::Pre-Install-Pkgs {
+    "LASTORE_APT_PACKAGE_GUARD=/usr/libexec/lastore-daemon/apt-package-guard ; if [ -x $LASTORE_APT_PACKAGE_GUARD ]; then exec $LASTORE_APT_PACKAGE_GUARD; fi; exec /bin/cat >/dev/null";
+};
+DPkg::Tools::Options {
+    "LASTORE_APT_PACKAGE_GUARD=/usr/libexec/lastore-daemon/apt-package-guard" {
+        Version "2";
+        InfoFD "0";
+    };
+};

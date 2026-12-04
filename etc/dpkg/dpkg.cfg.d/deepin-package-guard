@@ -1,0 +1,1 @@
+pre-invoke=if [ -x /usr/libexec/lastore-daemon/dpkg-package-guard ]; then exec /usr/libexec/lastore-daemon/dpkg-package-guard; fi; exit 0
