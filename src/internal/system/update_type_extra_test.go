@@ -51,11 +51,20 @@ func TestAllUpdateType(t *testing.T) {
 	assert.Contains(t, result, UnknownUpdate)
 	assert.Contains(t, result, OtherSystemUpdate)
 	assert.Contains(t, result, AppendUpdate)
+	assert.Contains(t, result, AppStoreIntranetUpdate)
 }
 
 func TestAllCheckUpdateType(t *testing.T) {
 	result := AllCheckUpdateType()
 	assert.NotEmpty(t, result)
+	assert.Contains(t, result, AppStoreIntranetUpdate)
+}
+
+func TestAllCheckUpdateMask(t *testing.T) {
+	// 内网商店源需要参与检查更新/安装时的源组装
+	assert.NotZero(t, AllCheckUpdate&AppStoreIntranetUpdate)
+	// 但不在控制中心的可更新类型中展示
+	assert.Zero(t, AllInstallUpdate&AppStoreIntranetUpdate)
 }
 
 func TestAllInstallUpdateType(t *testing.T) {
@@ -149,6 +158,7 @@ func TestGetCategorySourceMap(t *testing.T) {
 	assert.Contains(t, m, UnknownUpdate)
 	assert.Contains(t, m, OtherSystemUpdate)
 	assert.Contains(t, m, AppendUpdate)
+	assert.Equal(t, AppStoreIntranetSourceFile, m[AppStoreIntranetUpdate])
 }
 
 func TestSetSystemUpdate(t *testing.T) {
