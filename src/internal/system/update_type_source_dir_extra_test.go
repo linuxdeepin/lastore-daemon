@@ -162,7 +162,9 @@ func TestCustomSourceWrapperIncludesAppStoreIntranetOnce(t *testing.T) {
 	require.NoError(t, UpdateUnknownSourceDir(strv.Strv{AppStoreList, SecurityList, DriverList, UnstableSourceList, HweSourceList}))
 
 	var names []string
-	err := CustomSourceWrapper(SystemUpdate|AppStoreIntranetUpdate, func(path string, unref func()) error {
+	// 必须带上 UnknownUpdate：修复前 appstore_intranet.list 会同时出现在
+	// unknownSource.d 和独立内网商店源中，这里才能覆盖重名源导致的重复/冲突路径。
+	err := CustomSourceWrapper(SystemUpdate|UnknownUpdate|AppStoreIntranetUpdate, func(path string, unref func()) error {
 		entries, e := os.ReadDir(path)
 		require.NoError(t, e)
 		for _, entry := range entries {
