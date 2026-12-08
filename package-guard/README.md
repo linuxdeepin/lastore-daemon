@@ -25,28 +25,31 @@ timeout per DConfig query. A failed query (including an unavailable CLI or a
 timeout) or an invalid value emits a warning and skips protection for that
 invocation. The package depends on `dde-dconfig-daemon` for the configuration CLI.
 
-APT invokes `/usr/libexec/lastore-daemon/apt-package-guard` through
-`/etc/apt/apt.conf.d/80deepin-package-guard`. Direct dpkg operations invoke
-`/usr/libexec/lastore-daemon/dpkg-package-guard` through
-`/etc/dpkg/dpkg.cfg.d/deepin-package-guard`.
+APT invokes `/usr/libexec/lastore-daemon/guard` without arguments through
+`/etc/apt/apt.conf.d/80deepin-package-guard`. Lastore loads the same file
+after clearing the pre-install hooks in `apt_v2_common.conf`. The dpkg
+registration in `/etc/dpkg/dpkg.cfg.d/deepin-package-guard` invokes the same
+entry point with `-d`.
 
 Both hooks reload the policy when checking an operation. When protection is
 enabled, an unreadable directory emits a warning. An unreadable or malformed
 file emits a warning and is skipped without discarding other entries. If no
 valid entries remain, the operation proceeds without protection.
 Invalid package-name lines are skipped individually; the remaining entries
-still apply. If the guard cannot reliably check the operation (for example,
-because APT input is malformed or a dpkg status query fails), it warns and lets
-the package manager proceed unless it has already confirmed a match. A later
-check failure does not discard a confirmed match. Only a confirmed match blocks the
-operation. The hooks use exit status `42` internally for a confirmed match;
-the registrations warn and proceed on any other unexpected nonzero status.
+still apply. For explicit dpkg `--remove` and `--purge` targets, a failed status
+query or malformed query output triggers a warning and falls back to matching
+the requested package names against the protection list. The fallback ignores
+architecture qualifiers and may block a protected name whose requested instance
+is absent. Other check failures emit a warning and let the operation proceed
+if the guard has found no match. A match returns exit status `42` internally.
+The shared entry point warns and lets the operation proceed on any other
+unexpected nonzero status.
 
 For dpkg install and unpack operations, including those initiated by APT, the guard checks `Conflicts`
 against both the real names of protected installed packages and the virtual
 names listed in their `Provides` fields. Versioned virtual conflicts match the
-provided version, not the provider package's own version. A rejection names
-both the conflict and the protected package it matched.
+provided version, not the provider package's own version. The rejection
+message lists the names of the protected packages matched by the guard.
 
 For install and unpack operations, including those initiated by APT, the dpkg
 guard also rejects `Replaces` matching the real name, version, and architecture

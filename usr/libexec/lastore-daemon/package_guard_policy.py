@@ -1,9 +1,13 @@
 import base64
 import binascii
+import gettext
+import os
 from pathlib import Path
 import re
 import stat
+import struct
 import subprocess
+import sys
 
 
 POLICY_DIRECTORY = Path("/etc/deepin/package-guard/protected-packages.d")
@@ -13,8 +17,35 @@ DCONFIG_KEY = "package-guard-enabled"
 DCONFIG_RESOURCE = "org.deepin.dde.lastore"
 DCONFIG_TIMEOUT = 60
 
+LOCALE_DIRECTORY = "/usr/share/locale"
 
-def protection_enabled(warn):
+
+def print_refusal(blocked):
+    locale = next((os.environ[name] for name in
+                   ("DEEPIN_LASTORE_LANG", "LC_ALL", "LC_MESSAGES", "LANG")
+                   if os.environ.get(name)), "en_US")
+    locale = locale.split("@", 1)[0].split(".", 1)[0]
+    translations = gettext.NullTranslations()
+    if locale in {"zh_CN", "zh_HK", "zh_TW"}:
+        try:
+            translations = gettext.translation("lastore-daemon", LOCALE_DIRECTORY, [locale], fallback=True)
+        except (OSError, ValueError, LookupError, struct.error):
+            pass
+
+    details = ", ".join(sorted(blocked)).replace("\r", r"\r").replace("\n", r"\n")
+
+    def _(message):
+        translated = translations.gettext(message)
+        if re.fullmatch(r"[^%]*%s[^%]*", translated) and len(translated.splitlines()) == 1:
+            return translated % details
+        return message % details
+
+    # xgettext: python-format
+    text = _("Error: Protected packages, removal blocked: %s")
+    print(text, file=sys.stderr)
+
+
+def read_protection_enabled(warn):
     try:
         result = subprocess.run(
             ["/usr/bin/dde-dconfig", "get", "-a", DCONFIG_RESOURCE, "-r", DCONFIG_RESOURCE,
@@ -28,7 +59,11 @@ def protection_enabled(warn):
     except (OSError, subprocess.SubprocessError) as error:
         reason = str(error)
     warn(f"DConfig {DCONFIG_KEY}", f"{reason}; protection skipped for this invocation")
-    return False
+    return None
+
+
+def protection_enabled(warn):
+    return read_protection_enabled(warn) is True
 
 
 def read_package_list(path, warn):

@@ -1,1 +1,1 @@
-pre-invoke=status=0; if [ -x /usr/libexec/lastore-daemon/dpkg-package-guard ]; then /usr/libexec/lastore-daemon/dpkg-package-guard || status=$?; fi; case $status in 42) exit 1;; 0) ;; *) echo 'dpkg-package-guard: warning: hook exited with status' $status '; protection skipped' >&2;; esac; exit 0
+pre-invoke=G=/usr/libexec/lastore-daemon/guard; [ ! -x $G ] || exec $G -d

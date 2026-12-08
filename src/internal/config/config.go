@@ -6,6 +6,7 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -171,6 +172,7 @@ func NewConfig(configPath string) *Config {
 }
 
 const (
+	dSettingsKeyPackageGuardEnabled                  = "package-guard-enabled"
 	dSettingsAppID                                   = "org.deepin.dde.lastore"
 	dSettingsLastoreName                             = "org.deepin.dde.lastore"
 	dSettingsKeyUseDSettings                         = "use-dsettings"
@@ -788,6 +790,22 @@ func getConfigFromDSettings() *Config {
 		logger.Warning(err)
 	}
 	return c
+}
+
+// PackageGuardEnabled reads the current package protection switch from DConfig.
+func (c *Config) PackageGuardEnabled() (bool, error) {
+	if c == nil || c.dsLastoreManager == nil {
+		return false, fmt.Errorf("DConfig manager unavailable for %s", dSettingsKeyPackageGuardEnabled)
+	}
+	value, err := c.dsLastoreManager.Value(0, dSettingsKeyPackageGuardEnabled)
+	if err != nil {
+		return false, fmt.Errorf("read DConfig %s: %w", dSettingsKeyPackageGuardEnabled, err)
+	}
+	enabled, ok := value.Value().(bool)
+	if !ok {
+		return false, fmt.Errorf("DConfig %s: expected a boolean, got %T", dSettingsKeyPackageGuardEnabled, value.Value())
+	}
+	return enabled, nil
 }
 
 func (c *Config) updateLastoreDaemonStatus() {

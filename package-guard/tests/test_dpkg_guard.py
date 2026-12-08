@@ -24,7 +24,14 @@ CORE = 'guard-test-desktop'
 VIRTUAL = 'guard-test-session'
 
 
-class GuardTest(unittest.TestCase):
+class EnglishGuardTest(unittest.TestCase):
+    def setUp(self):
+        language = patch.dict(os.environ, {'DEEPIN_LASTORE_LANG': 'en_US'})
+        language.start()
+        self.addCleanup(language.stop)
+
+
+class GuardTest(EnglishGuardTest):
     def test_arguments(self):
         with patch.dict(os.environ, {'DPKG_ADMINDIR': '/env/db'}):
             self.assertEqual(guard.operation_context(['dpkg', '-iR', '--root=/tmp/root',
@@ -65,10 +72,10 @@ class GuardTest(unittest.TestCase):
                 self.assertIn('cannot check remove:', error.getvalue())
                 if expected:
                     self.assertIn('keeping confirmed protection matches', error.getvalue())
-                    self.assertIn('refusing operation affecting protected package(s): ' + CORE, error.getvalue())
+                    self.assertIn(CORE, error.getvalue())
                 else:
                     self.assertIn('protection skipped for this invocation', error.getvalue())
-                    self.assertNotIn('refusing operation', error.getvalue())
+                    self.assertNotIn('Error: Protected packages, removal blocked:', error.getvalue())
 
     def test_explicit_removal_states(self):
         installed = f'{CORE}\tamd64\tinstalled\n'
@@ -109,14 +116,25 @@ class GuardTest(unittest.TestCase):
                                                       {missing, CORE}), {CORE})
 
     def test_explicit_removal_query_failure(self):
-        for output, error in (('malformed', None),
-                              (None, subprocess.CalledProcessError(1, 'dpkg-query')),
-                              (None, subprocess.TimeoutExpired('dpkg-query', 15))):
-            with self.subTest(output=output, error=error), \
-                 patch.object(guard, 'checked_output', return_value=output, side_effect=error), \
-                 patch('sys.stderr') as stderr:
-                self.assertEqual(guard.protected_removals('remove', ['dpkg', '-r', CORE], {CORE}), {CORE})
-                self.assertIn('falling back to package-name protection', stderr.write.call_args_list[0].args[0])
+        for action in ('remove', 'purge'):
+            argv = ['dpkg', '--' + action, CORE + ':arm64', 'ordinary']
+            for output, error, detail in (
+                    ('malformed', None, 'not enough values to unpack'),
+                    (None, OSError('cannot execute dpkg-query'), 'cannot execute dpkg-query'),
+                    (None, subprocess.CalledProcessError(1, 'dpkg-query'), 'non-zero exit status 1'),
+                    (None, subprocess.TimeoutExpired('dpkg-query', 15), 'timed out')):
+                with self.subTest(action=action, output=output, error=error), \
+                     patch.dict(os.environ, {'DPKG_HOOK_ACTION': action}), \
+                     patch.object(guard, 'load_protected_packages', return_value={CORE}), \
+                     patch.object(guard, 'find_dpkg_argv', return_value=argv), \
+                     patch.object(guard, 'checked_output', return_value=output, side_effect=error), \
+                     redirect_stderr(io.StringIO()) as stderr:
+                    self.assertEqual(guard.main(), guard.EXIT_PROTECTED_PACKAGE)
+                    self.assertIn('warning: cannot query explicit removal targets:', stderr.getvalue())
+                    self.assertIn(detail, stderr.getvalue())
+                    self.assertIn('falling back to package-name protection', stderr.getvalue())
+                    self.assertIn(f'Error: Protected packages, removal blocked: {CORE}',
+                                  stderr.getvalue().splitlines())
 
     def test_metadata_and_failures(self):
         with patch.object(guard, 'checked_output', return_value='Package: example\nArchitecture: all\nConflicts: '+CORE+',\n other\n'):
@@ -180,8 +198,9 @@ class GuardTest(unittest.TestCase):
             guard.installed_protected('/tmp/db', protected)
 
 
-class RealDpkgTest(unittest.TestCase):
+class RealDpkgTest(EnglishGuardTest):
     def setUp(self):
+        super().setUp()
         self.temp = tempfile.TemporaryDirectory(prefix='dpkg-guard-test-')
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
@@ -225,7 +244,7 @@ class RealDpkgTest(unittest.TestCase):
         self.write_list(self.packages.with_name('extra.list'), CORE + '\n')
         result = self.run_hook(['--remove', CORE])
         self.assertNotEqual(result.returncode, 0, result.stderr)
-        self.assertIn('dpkg-package-guard: refusing', result.stderr)
+        self.assertIn('Error: Protected packages, removal blocked:', result.stderr)
         self.assertNotIn('dpkg-package-guard: warning:', result.stderr)
         self.assert_core()
 
@@ -256,7 +275,7 @@ class RealDpkgTest(unittest.TestCase):
 
         result = self.run_hook(['--purge', CORE, 'ordinary'])
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('dpkg-package-guard: refusing', result.stderr)
+        self.assertIn('Error: Protected packages, removal blocked:', result.stderr)
         self.assertTrue(config_path.exists())
         self.assertTrue(marker.exists())
 
@@ -313,7 +332,8 @@ class RealDpkgTest(unittest.TestCase):
             with self.subTest(action=action):
                 result = self.run_hook([action, replacement])
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn(f'{replacement}: Replaces: {CORE} [installed {CORE}:all 1.0]', result.stderr)
+                self.assertIn(f'Error: Protected packages, removal blocked: {CORE}',
+                              result.stderr.splitlines())
                 self.assert_core()
                 self.assertEqual(marker.read_bytes(), original)
 
@@ -361,7 +381,8 @@ Debug::NoLocking "true";
                                 env=dict(os.environ, APT_CONFIG=str(config), LC_ALL='C'),
                                 capture_output=True, text=True, timeout=30)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn(f'Replaces: {CORE} [installed {CORE}:all 1.0]', result.stdout + result.stderr)
+        self.assertIn(f'Error: Protected packages, removal blocked: {CORE}',
+                      (result.stdout + result.stderr).splitlines())
         self.assert_core()
         self.assertEqual(marker.read_bytes(), original)
 
@@ -374,7 +395,8 @@ Debug::NoLocking "true";
                 replacement = self.build(package, f'Replaces: {CORE}\n', payload_paths=paths)
                 result = self.run_hook(['--unpack', replacement])
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn(f'Replaces: {CORE} [installed {CORE}:all 2.0]', result.stderr)
+                self.assertIn(f'Error: Protected packages, removal blocked: {CORE}',
+                              result.stderr.splitlines())
                 self.assert_core()
                 self.assertTrue((self.root / extra).exists())
 
@@ -408,7 +430,8 @@ Debug::NoLocking "true";
             with self.subTest(args=args):
                 result = self.run_hook(args)
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn(f'Replaces: {CORE} [installed {CORE}:all 1.0]', result.stderr)
+                self.assertIn(f'Error: Protected packages, removal blocked: {CORE}',
+                              result.stderr.splitlines())
                 self.assertFalse((self.root / 'usr/share/ordinary/marker').exists())
                 self.assert_core()
 
@@ -419,7 +442,7 @@ Debug::NoLocking "true";
             self.assertEqual(result.returncode, 0, result.stderr)
             result = self.run_hook([action, '--pending'])
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('dpkg-package-guard: refusing', result.stderr)
+            self.assertIn('Error: Protected packages, removal blocked:', result.stderr)
             self.assert_core()
         bad = self.directory / 'corrupt.deb'
         bad.write_text('not a deb')
@@ -439,8 +462,8 @@ Debug::NoLocking "true";
             with self.subTest(action=action):
                 result = self.run_hook([action, deb])
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn('dpkg-package-guard: refusing', result.stderr)
-                self.assertIn('Conflicts: ' + CORE, result.stderr)
+                self.assertIn(f'Error: Protected packages, removal blocked: {CORE}',
+                              result.stderr.splitlines())
                 self.assert_core()
                 self.assertFalse((self.root / 'usr/share/replacement/marker').exists())
 
@@ -454,7 +477,8 @@ Debug::NoLocking "true";
                 self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn(f'cannot check {action.lstrip("-")}:', result.stderr)
                 self.assertIn('keeping confirmed protection matches', result.stderr)
-                self.assertIn(f'Replaces: {CORE} [installed {CORE}:all 1.0]', result.stderr)
+                self.assertIn(f'Error: Protected packages, removal blocked: {CORE}',
+                              result.stderr.splitlines())
                 self.assertNotIn('protection skipped', result.stderr)
                 self.assertFalse((self.root / 'usr/share/replacement/marker').exists())
                 self.assert_core()
@@ -467,8 +491,8 @@ Debug::NoLocking "true";
             with self.subTest(action=action):
                 result = self.run_hook([action, replacement])
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn('dpkg-package-guard: refusing', result.stderr)
-                self.assertIn(f'Conflicts: {conflict} [installed {CORE}:all 1.1]', result.stderr)
+                self.assertIn(f'Error: Protected packages, removal blocked: {CORE}',
+                              result.stderr.splitlines())
                 self.assert_core()
                 self.assertFalse((self.root / 'usr/share/replacement/marker').exists())
         replacement = self.build('replacement', f'Conflicts: {conflict}\nReplaces: {CORE}\n')
@@ -501,7 +525,7 @@ Debug::NoLocking "true";
         deb.rename(archives / 'replacement.deb')
         result = self.run_hook(['-iR', archives])
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('dpkg-package-guard: refusing', result.stderr)
+        self.assertIn('Error: Protected packages, removal blocked:', result.stderr)
         safe = self.build('ordinary')
         result = self.run_hook(['-i', '--', safe, archives / 'replacement.deb'])
         self.assertNotEqual(result.returncode, 0)
@@ -531,7 +555,7 @@ Debug::NoLocking "true";
                 marker = self.root / 'usr/share' / ordinary / 'marker'
                 result = self.run_hook(options + [conflicting_addon, archive])
                 self.assertNotEqual(result.returncode, 0)
-                self.assertIn('dpkg-package-guard: refusing', result.stderr)
+                self.assertIn('Error: Protected packages, removal blocked:', result.stderr)
                 self.assertFalse(marker.exists())
                 result = self.run_hook(options + [safe_addon, archive])
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -571,7 +595,7 @@ Debug::NoLocking "true";
 
     def test_policy_reloaded(self):
         result = self.run_hook(['--remove', CORE])
-        self.assertIn('refusing operation', result.stderr)
+        self.assertIn('Error: Protected packages, removal blocked:', result.stderr)
         self.assert_core()
         self.write_list(self.packages, 'other-package\n')
         result = self.run_hook(['--remove', CORE])
@@ -585,7 +609,7 @@ Debug::NoLocking "true";
         for action in ('--remove', '--purge'):
             result = self.run_hook([action, CORE])
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn('dpkg-package-guard: refusing', result.stderr)
+            self.assertIn('Error: Protected packages, removal blocked:', result.stderr)
             self.assert_core()
 
 

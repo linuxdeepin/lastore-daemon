@@ -2,6 +2,12 @@
 deepin-immutable-ctl
 grub-efi-amd64-bin
 grub-efi-amd64-signed
+grub-efi-arm64-bin
+grub-efi-arm64-signed
+grub-efi-loong64-bin
+grub-efi-loong64-signed
+grub-efi-mips64el-bin
+grub-efi-sw64-bin
 grub-pc-bin
 initramfs-tools
 shim-unsigned

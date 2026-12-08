@@ -5,7 +5,9 @@ import re
 import subprocess
 import sys
 
-from package_guard_policy import EXIT_PROTECTED_PACKAGE, POLICY_DIRECTORY, load_package_lists, protection_enabled
+from package_guard_policy import (
+    EXIT_PROTECTED_PACKAGE, POLICY_DIRECTORY, load_package_lists, print_refusal, protection_enabled,
+)
 
 
 def load_protected_packages(policy_directory=POLICY_DIRECTORY):
@@ -350,11 +352,7 @@ def installation_conflicts(argv, protected, blocked=None):
                 # An unversioned alias cannot satisfy a version constraint.
                 if any(operator is None or (candidate is not None and version_matches(candidate, operator, required))
                        for candidate in versions):
-                    relation = name + (":" + qualifier if qualifier else "")
-                    if operator:
-                        relation += " (" + operator + " " + required + ")"
-                    blocked.add(str(archive) + ": Conflicts: " + relation
-                                + f" [installed {package}:{architecture} {version}]")
+                    blocked.add(package)
         for name, qualifier, operator, required in package_relations(fields.get("replaces", ""), "Replaces"):
             for package, architecture, version, _ in installed:
                 if name != package or (fields["package"] == package and fields["architecture"] == architecture):
@@ -371,11 +369,7 @@ def installation_conflicts(argv, protected, blocked=None):
                     if target_arch != relation_arch:
                         continue
                 if version_matches(version, operator, required):
-                    relation = name + (":" + qualifier if qualifier else "")
-                    if operator:
-                        relation += " (" + operator + " " + required + ")"
-                    blocked.add(str(archive) + ": Replaces: " + relation
-                                + f" [installed {package}:{architecture} {version}]")
+                    blocked.add(package)
     return blocked
 
 
@@ -407,11 +401,7 @@ def main(policy_directory=POLICY_DIRECTORY):
                    else "protection skipped for this invocation")
         print(f"dpkg-package-guard: warning: cannot check {action}: {detail}; {outcome}", file=sys.stderr)
     if blocked:
-        print(
-            "dpkg-package-guard: refusing operation affecting protected package(s): "
-            + ", ".join(sorted(blocked)),
-            file=sys.stderr,
-        )
+        print_refusal(blocked)
         return EXIT_PROTECTED_PACKAGE
     return 0
 
