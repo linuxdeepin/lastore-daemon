@@ -1,0 +1,22 @@
+#!/bin/sh
+
+case "$#:$1" in
+    0:) mode=apt ;;
+    1:-d) mode=dpkg ;;
+    *) exit 2 ;;
+esac
+
+status=0
+"${0%/*}/$mode-package-guard" || status=$?
+
+# APT sends the transaction on stdin even when the checker exits early.
+if [ "$mode" = apt ]; then
+    /usr/bin/cat >/dev/null
+fi
+
+case "$status" in
+    42) exit 1 ;;
+    0) ;;
+    *) printf '%s-package-guard: warning: hook exited with status %s ; protection skipped\n' "$mode" "$status" >&2 ;;
+esac
+exit 0

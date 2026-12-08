@@ -7,6 +7,7 @@ import io
 import os
 from pathlib import Path
 import subprocess
+from subprocess import run as run_command
 import sys
 import tempfile
 import unittest
@@ -200,13 +201,13 @@ class PolicyTest(PolicyFiles):
         with redirect_stderr(io.StringIO()) as error:
             self.assertEqual(apt.main(self.directory, io.StringIO(
                 'VERSION 2\n\ndde-shell 1 > - **REMOVE**\n')), apt.EXIT_PROTECTED_PACKAGE)
-            self.assertIn('refusing removal of: dde-shell', error.getvalue())
+            self.assertIn('dde-shell', error.getvalue())
         with patch.dict(dpkg.os.environ, {'DPKG_HOOK_ACTION': 'remove'}), \
                 patch.object(dpkg, 'find_dpkg_argv', return_value=['dpkg', '-r', 'dde-shell']), \
                 patch.object(dpkg, 'checked_output', return_value='dde-shell\tamd64\tinstalled\n'), \
                 redirect_stderr(io.StringIO()) as error:
             self.assertEqual(dpkg.main(self.directory), dpkg.EXIT_PROTECTED_PACKAGE)
-            self.assertIn('affecting protected package(s): dde-shell', error.getvalue())
+            self.assertIn('dde-shell', error.getvalue())
 
     def test_dpkg_skips_process_and_database_work(self):
         self.write_list(self.packages, '')
@@ -261,11 +262,53 @@ class PolicyTest(PolicyFiles):
         with redirect_stderr(io.StringIO()) as error:
             self.assertEqual(apt.main(self.directory, io.StringIO(
                 'VERSION 2\n\nlightdm 1 > - **REMOVE**\n')), apt.EXIT_PROTECTED_PACKAGE)
-        self.assertIn('refusing removal of: lightdm', error.getvalue())
+        self.assertIn('lightdm', error.getvalue())
         self.assertNotIn('warning:', error.getvalue())
 
 
 class AptTest(PolicyFiles):
+    def test_localized_refusal_matches_dpkg(self):
+        self.write_list(self.packages, 'dde-shell\n')
+        locale_directory = self.directory / 'locale'
+        for language in ('zh_CN', 'zh_HK', 'zh_TW'):
+            catalog = locale_directory / language / 'LC_MESSAGES' / 'lastore-daemon.mo'
+            catalog.parent.mkdir(parents=True)
+            source = HERE.parents[1] / 'locale' / f'{language}.po'
+            run_command(['/usr/bin/msgfmt', '--check-format', '-o', str(catalog), str(source)],
+                        check=True, capture_output=True)
+        corrupt_locale_directory = self.directory / 'corrupt-locale'
+        corrupt_catalog = corrupt_locale_directory / 'zh_CN/LC_MESSAGES/lastore-daemon.mo'
+        corrupt_catalog.parent.mkdir(parents=True)
+        corrupt_catalog.write_bytes(b'invalid catalog')
+        cases = (
+            ({'DEEPIN_LASTORE_LANG': 'zh_CN.UTF-8', 'LC_ALL': 'C'}, '错误: 受保护软件包，已阻止卸载：'),
+            ({'LC_ALL': 'zh_HK.UTF-8@variant', 'LC_MESSAGES': 'zh_TW'}, '錯誤: 受保護軟件包，已阻止移除：'),
+            ({'LC_MESSAGES': 'zh_TW', 'LANG': 'zh_CN'}, '錯誤: 受保護軟體套件，已阻止移除：'),
+            ({'LANG': 'zh_CN'}, '错误: 受保护软件包，已阻止卸载：'),
+            ({'LANG': 'en_US'}, 'Error: Protected packages, removal blocked: '),
+            ({'LC_ALL': 'C', 'LANG': 'zh_CN'}, 'Error: Protected packages, removal blocked: '),
+            ({'LANG': 'fr_FR.UTF-8'}, 'Error: Protected packages, removal blocked: '),
+            ({}, 'Error: Protected packages, removal blocked: '),
+        )
+        scenarios = [(locale_directory, environment, expected) for environment, expected in cases]
+        scenarios += [
+            (self.directory / 'missing-locale', {'LANG': 'zh_CN'}, 'Error: Protected packages, removal blocked: '),
+            (corrupt_locale_directory, {'LANG': 'zh_CN'}, 'Error: Protected packages, removal blocked: '),
+        ]
+        for directory, environment, expected in scenarios:
+            with self.subTest(directory=directory.name, environment=environment), \
+                    patch.dict(os.environ, environment, clear=True), \
+                    patch('package_guard_policy.LOCALE_DIRECTORY', str(directory)):
+                apt_code, apt_error, _ = self.run_apt('VERSION 2\n\ndde-shell 1 > - **REMOVE**\n')
+                with patch.dict(os.environ, {'DPKG_HOOK_ACTION': 'remove'}), \
+                        patch.object(dpkg, 'find_dpkg_argv', return_value=['dpkg', '-r', 'dde-shell']), \
+                        patch.object(dpkg, 'checked_output', return_value='dde-shell\tamd64\tinstalled\n'), \
+                        redirect_stderr(io.StringIO()) as error:
+                    self.assertEqual(dpkg.main(self.directory), 42)
+                self.assertEqual(apt_code, 42)
+                self.assertEqual(apt_error, expected + 'dde-shell\n')
+                self.assertEqual(error.getvalue(), apt_error)
+
     def run_apt(self, text):
         stream = io.StringIO(text)
         error = io.StringIO()
@@ -285,7 +328,7 @@ class AptTest(PolicyFiles):
                 actual, error, _ = self.run_apt('VERSION 2\nAPT::Architecture=amd64\n\n' + body)
                 self.assertEqual(actual, code)
                 if '**REMOVE**' in body and body.startswith('dde-shell'):
-                    self.assertIn('refusing removal of: dde-shell', error)
+                    self.assertIn('dde-shell', error)
 
     def test_archive_path_with_spaces(self):
         install = 'dde-shell 1 < 2 /tmp/My Downloads/dde-shell 2.deb\n'
@@ -294,8 +337,11 @@ class AptTest(PolicyFiles):
             with self.subTest(body=body):
                 actual, error, _ = self.run_apt('VERSION 2\n\n' + body)
                 self.assertEqual(actual, expected)
-                self.assertEqual(error, 'apt-package-guard: refusing removal of: dde-shell\n'
-                                 if expected else '')
+                if expected:
+                    self.assertTrue(error.endswith('dde-shell\n'))
+                    self.assertEqual(len(error.splitlines()), 1)
+                else:
+                    self.assertEqual(error, '')
 
     def test_protocol_failure_diagnostics(self):
         for text, reason in (
@@ -318,7 +364,7 @@ class AptTest(PolicyFiles):
         self.assertEqual(code, apt.EXIT_PROTECTED_PACKAGE)
         self.assertEqual(stream.tell(), len(text))
         self.assertIn('action record 2 has 2 fields, expected 5; keeping confirmed protection matches', error)
-        self.assertIn('refusing removal of: dde-shell', error)
+        self.assertIn('dde-shell', error)
         self.assertNotIn('protection skipped', error)
 
     def test_skipped_protection_drains_malformed_input(self):

@@ -6,7 +6,8 @@ import tempfile
 import unittest
 
 
-ETC = Path(__file__).resolve().parents[2] / 'etc'
+ROOT = Path(__file__).resolve().parents[2]
+ETC = ROOT / 'etc'
 HOOK_DIR = '/usr/libexec/lastore-daemon'
 CASES = (
     ('missing', True, False),
@@ -28,39 +29,43 @@ class HookRegistrationTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory(prefix='guard-registration-')
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
-        self.hook = self.root / 'hook'
+        self.wrapper = self.root / 'guard'
         self.marker = self.root / 'hook-ran'
 
-    def registration(self, path, hook):
+    def registration(self, path):
         config = (ETC / path).read_text()
-        original = f'{HOOK_DIR}/{hook}'
+        original = f'{HOOK_DIR}/guard'
         self.assertIn(original, config)
-        return config.replace(original, str(self.hook))
+        return config.replace(original, str(self.wrapper))
 
-    def set_hook(self, case, body):
+    def set_hook(self, mode, case, body):
+        checker = self.root / f'{mode}-package-guard'
+        checker.unlink(missing_ok=True)
         self.marker.unlink(missing_ok=True)
-        self.hook.unlink(missing_ok=True)
+        self.wrapper.unlink(missing_ok=True)
         if case == 'missing':
             return
         if case == 'dangling':
-            self.hook.symlink_to(self.root / 'missing')
+            self.wrapper.symlink_to(self.root / 'missing')
             return
-        target = self.hook
+        target = self.wrapper
         if case == 'symlink':
             target = self.root / 'target'
-            self.hook.symlink_to(target)
+            self.wrapper.symlink_to(target)
+        target.write_bytes((ROOT / HOOK_DIR.lstrip('/') / 'guard').read_bytes())
+        target.chmod(0o644 if case == 'non-executable' else 0o755)
         if case == 'missing-interpreter':
-            target.write_text(f'#!{self.root}/missing-interpreter\n')
+            checker.write_text(f'#!{self.root}/missing-interpreter\n')
         elif case == 'missing-module':
-            target.write_text('#!/usr/bin/python3\nimport unavailable_guard_test_module\n')
+            checker.write_text('#!/usr/bin/python3\nimport unavailable_guard_test_module\n')
         elif case == 'crash':
-            target.write_text('#!/usr/bin/python3\nraise RuntimeError("guard crashed")\n')
+            checker.write_text('#!/usr/bin/python3\nraise RuntimeError("guard crashed")\n')
         elif case == 'signal':
-            target.write_text('#!/bin/sh\nkill -TERM $$\n')
+            checker.write_text('#!/bin/sh\nkill -TERM $$\n')
         else:
             status = 42 if case == 'refusal' else 0
-            target.write_text(f'#!/bin/sh\nset -eu\n{body}\nexit {status}\n')
-        target.chmod(0o644 if case == 'non-executable' else 0o755)
+            checker.write_text(f'#!/bin/sh\nset -eu\n{body}\nexit {status}\n')
+        checker.chmod(0o755)
 
     def test_apt_registration(self):
         config = self.root / 'apt.conf'
@@ -89,11 +94,11 @@ Dir::Cache::srcpkgcache "";
 Dir::Log "{self.root}";
 Dir::Bin::dpkg "{dpkg}";
 Debug::NoLocking "true";
-''' + self.registration('apt/apt.conf.d/80deepin-package-guard', 'apt-package-guard'))
+''' + self.registration('apt/apt.conf.d/80deepin-package-guard'))
         for case, allowed, invoked in CASES:
             with self.subTest(case=case):
                 dpkg_ran.unlink(missing_ok=True)
-                self.set_hook(case, f'touch "{self.marker}"\ncat >"{protocol}"')
+                self.set_hook('apt', case, f'touch "{self.marker}"\ncat >"{protocol}"')
                 result = subprocess.run(
                     ['apt-get', '-q', '-y', 'remove', *packages],
                     env=dict(os.environ, APT_CONFIG=str(config), LC_ALL='C'),
@@ -102,6 +107,7 @@ Debug::NoLocking "true";
                 self.assertEqual(dpkg_ran.exists(), allowed, result.stderr)
                 self.assertEqual(self.marker.exists(), invoked, result.stderr)
                 self.assert_warning('apt', case, result.stderr)
+                self.assertNotIn('VERSION 2', result.stdout)
                 if invoked:
                     payload = protocol.read_text()
                     self.assertTrue(payload.startswith('VERSION 2\n'))
@@ -112,11 +118,11 @@ Debug::NoLocking "true";
         admin = self.root / 'db'
         admin.mkdir()
         (admin / 'status').touch()
-        config = self.registration('dpkg/dpkg.cfg.d/deepin-package-guard', 'dpkg-package-guard')
+        config = self.registration('dpkg/dpkg.cfg.d/deepin-package-guard')
         (self.root / '.dpkg.cfg').write_text(config)
         for case, allowed, invoked in CASES:
             with self.subTest(case=case):
-                self.set_hook(case, f'touch "{self.marker}"')
+                self.set_hook('dpkg', case, f'touch "{self.marker}"')
                 result = subprocess.run(
                     ['dpkg', f'--root={self.root}', f'--admindir={admin}',
                      f'--log={self.root / "dpkg.log"}', '--force-not-root',

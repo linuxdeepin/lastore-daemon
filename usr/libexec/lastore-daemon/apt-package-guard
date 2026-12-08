@@ -1,7 +1,9 @@
 #!/usr/bin/python3
 import sys
 
-from package_guard_policy import EXIT_PROTECTED_PACKAGE, POLICY_DIRECTORY, load_package_lists, protection_enabled
+from package_guard_policy import (
+    EXIT_PROTECTED_PACKAGE, POLICY_DIRECTORY, load_package_lists, print_refusal, protection_enabled,
+)
 
 
 def load_protected_packages(policy_directory=POLICY_DIRECTORY):
@@ -52,8 +54,7 @@ def main(policy_directory=POLICY_DIRECTORY, stream=None):
     except (OSError, ValueError) as error:
         warn_transaction(error, blocked)
     if blocked:
-        print("apt-package-guard: refusing removal of: " + ", ".join(sorted(blocked)),
-              file=sys.stderr)
+        print_refusal(blocked)
         return EXIT_PROTECTED_PACKAGE
     return 0
 

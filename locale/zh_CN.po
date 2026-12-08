@@ -211,3 +211,7 @@ msgstr "稍后重启"
 #: ../src/lastore-daemon/manager_upgrade.go:797
 msgid "Reboot Now"
 msgstr "立即重启"
+
+#, python-format
+msgid "Error: Protected packages, removal blocked: %s"
+msgstr "错误: 受保护软件包，已阻止卸载：%s"

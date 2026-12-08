@@ -1,8 +1,8 @@
 DPkg::Pre-Install-Pkgs {
-    "LASTORE_APT_PACKAGE_GUARD=/usr/libexec/lastore-daemon/apt-package-guard ; status=0; if [ -x $LASTORE_APT_PACKAGE_GUARD ]; then $LASTORE_APT_PACKAGE_GUARD || status=$?; fi; /bin/cat >/dev/null; case $status in 42) exit 1;; 0) ;; *) echo 'apt-package-guard: warning: hook exited with status' $status '; protection skipped' >&2;; esac; exit 0";
+    "G=/usr/libexec/lastore-daemon/guard ; [ -x $G ] && exec $G; /usr/bin/cat >/dev/null";
 };
 DPkg::Tools::Options {
-    "LASTORE_APT_PACKAGE_GUARD=/usr/libexec/lastore-daemon/apt-package-guard" {
+    "G=/usr/libexec/lastore-daemon/guard" {
         Version "2";
         InfoFD "0";
     };
