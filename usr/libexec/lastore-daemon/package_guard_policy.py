@@ -14,7 +14,7 @@ DCONFIG_RESOURCE = "org.deepin.dde.lastore"
 DCONFIG_TIMEOUT = 60
 
 
-def protection_enabled(warn):
+def read_protection_enabled(warn):
     try:
         result = subprocess.run(
             ["/usr/bin/dde-dconfig", "get", "-a", DCONFIG_RESOURCE, "-r", DCONFIG_RESOURCE,
@@ -28,7 +28,11 @@ def protection_enabled(warn):
     except (OSError, subprocess.SubprocessError) as error:
         reason = str(error)
     warn(f"DConfig {DCONFIG_KEY}", f"{reason}; protection skipped for this invocation")
-    return False
+    return None
+
+
+def protection_enabled(warn):
+    return read_protection_enabled(warn) is True
 
 
 def read_package_list(path, warn):
