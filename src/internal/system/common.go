@@ -138,7 +138,6 @@ const (
 	ErrorInvalidSourcesList      JobErrorType = "invalidSourceList"
 	ErrorPlatformUnreachable     JobErrorType = "platformUnreachable"
 	ErrorImmutableRefreshFailed  JobErrorType = "immutableRefreshFailed"
-	ErrorProtectedPackagesLost   JobErrorType = "protectedPackagesLost"
 
 	ErrorMissCoreFile  JobErrorType = "missCoreFile"
 	ErrorScript        JobErrorType = "scriptError"
