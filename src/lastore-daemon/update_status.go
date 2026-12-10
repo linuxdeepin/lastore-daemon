@@ -39,7 +39,7 @@ type UpdateModeStatusManager struct {
 
 	updateSourceOnce bool // 是否完成过检查更新
 
-	// extraPackagesFn 提供基线包按环境条件挑选出、需要额外安装的包。
+	// extraPackagesFn 提供基线包与本机 utcs 按环境条件挑选出、需要额外安装的包。
 	// 这些包不在依赖关系内,系统更新仓库的大小计算需要显式带上,否则会出现只有额外包可装却无更新的状态。
 	extraPackagesFn func() []string
 }

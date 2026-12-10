@@ -71,9 +71,9 @@ var baselinePkgNameRegexp = regexp.MustCompile(`^[a-z0-9][a-z0-9+.-]*$`)
 // baselineScriptNameRegexp 校验条件脚本文件名,异常文件名只记录日志并跳过
 var baselineScriptNameRegexp = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.+-]*$`)
 
-// baselineScriptEnv 是条件脚本的固定环境:不继承守护进程的代理等环境变量,
-// 并固定英文输出,脚本的 yes/no 结果不受本地化影响。
-var baselineScriptEnv = []string{
+// extraPackagesCommandEnv 是额外包来源命令的固定环境:不继承守护进程的代理等环境变量,
+// 并固定英文输出,基线条件脚本的 yes/no 结果不受本地化影响。
+var extraPackagesCommandEnv = []string{
 	"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 	"HOME=/",
 	"LANG=C",
@@ -205,9 +205,15 @@ func baselineConditionPackage(ctx context.Context, script string) (string, bool)
 func runBaselineScript(ctx context.Context, script string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, baselineScriptTimeout)
 	defer cancel()
+	return runExtraPackagesCommand(ctx, script, args...)
+}
 
-	cmd := exec.CommandContext(ctx, script, args...) // #nosec G204
-	cmd.Env = baselineScriptEnv
+// runExtraPackagesCommand 是基线条件脚本与 utcs 共用的受限执行封装:
+// 固定环境 + 根目录工作路径 + 独立进程组(超时杀掉全部子进程) + 管道关闭兜底 + 输出上限。
+// 超时由调用方通过 ctx 控制。
+func runExtraPackagesCommand(ctx context.Context, name string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204
+	cmd.Env = extraPackagesCommandEnv
 	cmd.Dir = "/"
 	// 条件脚本可能自己再起子进程,超时时必须杀掉整个进程组
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -231,7 +237,7 @@ func runBaselineScript(ctx context.Context, script string, args ...string) (stri
 
 	err := cmd.Run()
 	if outBuf.truncated || errBuf.truncated {
-		logger.Warningf("baseline condition script %q output exceeded %d bytes, truncated", script, baselineMaxOutputBytes)
+		logger.Warningf("extra package command %q output exceeded %d bytes, truncated", name, baselineMaxOutputBytes)
 	}
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -282,18 +288,18 @@ func baselineScriptDigest(path string) string {
 	return hex.EncodeToString(hasher.Sum(nil))
 }
 
-// filterBaselinePackages 去掉本地已安装以及系统仓库中不存在候选版本的包。
+// filterExtraPackages 去掉本地已安装以及系统仓库中不存在候选版本的包。
 // dist-upgrade 不会自动安装非依赖关系的新包,这里挑选出的包需要显式加入更新列表和 apt 命令参数,
 // 因此必须过滤掉后续 apt 命令无法处理的包名。
-func filterBaselinePackages(pkgs []string) []string {
+func filterExtraPackages(pkgs []string) []string {
 	var result []string
 	for _, pkg := range strv.Strv(pkgs).Uniq() {
 		if baselinePkgInstalled(pkg) {
-			logger.Debugf("baseline package %q is installed, skip", pkg)
+			logger.Debugf("extra package %q is installed, skip", pkg)
 			continue
 		}
 		if !baselinePkgAvailable(pkg) {
-			logger.Warningf("baseline package %q has no candidate in system source, skip", pkg)
+			logger.Warningf("extra package %q has no candidate in system source, skip", pkg)
 			continue
 		}
 		result = append(result, pkg)
@@ -434,20 +440,20 @@ func baselinePlanDifference(pkgs, baseline []string) []string {
 	return diff
 }
 
-// checkBaselinePackagesInstallable 用与安装阶段一致的 apt-get dist-upgrade 模拟,确认
-// coreList 与额外包能一起安装。额外包来自系统更新仓库,模拟也必须限制在该仓库,否则
+// checkExtraPackagesInstallable 用与安装阶段一致的 apt-get dist-upgrade 模拟,确认
+// coreList 与额外包(基线包 + utcs)能一起安装。额外包只允许来自系统更新仓库,模拟也必须限制在该仓库,否则
 // 商店/安全仓库提供的依赖会让模拟通过,而真实 job 的受限源仍会失败。
 // 只按系统更新仓库模拟:依赖其它仓库才能安装的额外包会被保守丢弃。
 // 除了可求解,还对比不带额外包的计划:额外包让计划新增移除或降级时同样丢弃,
 // 避免"能求解但会删掉已安装包"的额外包进入安装阶段。
-func checkBaselinePackagesInstallable(ctx context.Context, coreList, extraPackages []string) bool {
+func checkExtraPackagesInstallable(ctx context.Context, coreList, extraPackages []string) bool {
 	if len(extraPackages) == 0 {
 		return true
 	}
 
 	baseRemoved, baseDowngraded, err := simulateBaselineAptPlan(ctx, coreList)
 	if err != nil {
-		logger.Warningf("simulate the system update plan for baseline extra packages failed: %v, treat as empty", err)
+		logger.Warningf("simulate the system update plan for extra packages failed: %v, treat as empty", err)
 		return false
 	}
 	pkgs := make([]string, 0, len(coreList)+len(extraPackages))
@@ -455,23 +461,23 @@ func checkBaselinePackagesInstallable(ctx context.Context, coreList, extraPackag
 	pkgs = append(pkgs, extraPackages...)
 	removed, downgraded, err := simulateBaselineAptPlan(ctx, pkgs)
 	if err != nil {
-		logger.Warningf("simulate install of baseline extra packages %v failed, drop them: %v", extraPackages, err)
+		logger.Warningf("simulate install of extra packages %v failed, drop them: %v", extraPackages, err)
 		return false
 	}
 	added := baselinePlanDifference(removed, baseRemoved)
 	added = append(added, baselinePlanDifference(downgraded, baseDowngraded)...)
 	if len(added) > 0 {
 		slices.Sort(added)
-		logger.Warningf("baseline extra packages %v would remove or downgrade %v beyond the system update plan, drop them",
+		logger.Warningf("extra packages %v would remove or downgrade %v beyond the system update plan, drop them",
 			extraPackages, added)
 		return false
 	}
 	return true
 }
 
-// saveBaselineExtraPackages 缓存额外包列表,供没有重新检查更新时(如守护进程重启后)继续使用。
+// saveExtraPackages 缓存额外包列表,供没有重新检查更新时(如守护进程重启后)继续使用。
 // 空列表写成 [],表示本轮检查的权威结论是"没有额外包",而不是保留上一次的缓存。
-func saveBaselineExtraPackages(pkgs []string) error {
+func saveExtraPackages(pkgs []string) error {
 	if pkgs == nil {
 		pkgs = []string{}
 	}
@@ -483,15 +489,15 @@ func saveBaselineExtraPackages(pkgs []string) error {
 		return err
 	}
 	// 同步写增量更新用的行式列表,保证两个文件内容一致
-	if err = writeBaselineExtraPackagesList(pkgs); err != nil {
+	if err = writeExtraPackagesList(pkgs); err != nil {
 		logger.Warningf("write baseline package list file failed: %v", err)
 		return err
 	}
 	return nil
 }
 
-// writeBaselineExtraPackagesList 把额外包写成增量更新需要的行式列表。
-func writeBaselineExtraPackagesList(pkgs []string) error {
+// writeExtraPackagesList 把额外包写成增量更新需要的行式列表。
+func writeExtraPackagesList(pkgs []string) error {
 	var content string
 	if len(pkgs) > 0 {
 		content = strings.Join(pkgs, "\n") + "\n"
@@ -499,7 +505,7 @@ func writeBaselineExtraPackagesList(pkgs []string) error {
 	return utils.WriteFileAtomic(baselineExtraPackagesListPath, []byte(content), 0644)
 }
 
-func loadBaselineExtraPackages() []string {
+func loadExtraPackages() []string {
 	content, err := os.ReadFile(baselinePkgsCachePath)
 	if err != nil {
 		if !os.IsNotExist(err) {
@@ -516,75 +522,76 @@ func loadBaselineExtraPackages() []string {
 	return pkgs
 }
 
-// refreshBaselineExtraPackages 以远端基线包为准重新解析额外包,并在采集阶段校验可安装性。
-// 检查更新期间远端结果是本轮的权威列表:获取失败、列表不合法或不可安装时都置空并落盘为空,
+// refreshExtraPackages 以远端基线包和本机 utcs 为准重新解析额外包,并在采集阶段校验可安装性。
+// 检查更新期间采集结果是本轮的权威列表:获取失败、采集预算耗尽、列表不合法或不可安装时都置空并落盘为空,
 // 不沿用上一次的缓存;缓存只用于检查更新完成到下载/安装之间的守护进程重启。
-func (m *Manager) refreshBaselineExtraPackages() {
+func (m *Manager) refreshExtraPackages() {
 	// 先清空内存列表,避免检查过程中状态/大小查询还在使用上一次的额外包
-	m.setBaselineExtraPackages(nil)
+	m.setExtraPackages(nil)
 
-	// 脚本执行与安装模拟共享同一个总预算,避免最坏耗时叠加
+	// 各来源的采集与安装模拟共享同一个总预算,避免最坏耗时叠加
 	ctx, cancel := context.WithTimeout(context.Background(), baselineRefreshBudget)
 	defer cancel()
 
-	pkgs, err := collectBaselineExtraPackagesFn(ctx)
+	pkgs, err := collectExtraPackagesFn(ctx)
 	if err != nil {
-		logger.Warningf("collect baseline extra packages failed: %v, treat as empty", err)
+		logger.Warningf("collect extra packages failed: %v, treat as empty", err)
 		pkgs = nil
 	} else {
-		pkgs = filterBaselinePackages(pkgs)
-		if !checkBaselinePackagesInstallable(ctx, m.coreList, pkgs) {
-			logger.Warningf("baseline extra packages %v are not installable, treat as empty", pkgs)
+		pkgs = filterExtraPackages(pkgs)
+		if !checkExtraPackagesInstallable(ctx, m.coreList, pkgs) {
+			logger.Warningf("extra packages %v are not installable, treat as empty", pkgs)
 			pkgs = nil
 		}
 	}
-	if err = saveBaselineExtraPackages(pkgs); err != nil {
-		logger.Warningf("save baseline extra packages failed: %v", err)
+	if err = saveExtraPackages(pkgs); err != nil {
+		logger.Warningf("save extra packages failed: %v", err)
 	}
-	m.setBaselineExtraPackages(pkgs)
-	logger.Infof("baseline extra packages: %v", pkgs)
+	m.setExtraPackages(pkgs)
+	logger.Infof("extra packages: %v", pkgs)
 }
 
-// loadCachedBaselineExtraPackages 使用上次检查成功时缓存并通过校验的额外包列表,不发起下载,
+// loadCachedExtraPackages 使用上次检查成功时缓存并通过校验的额外包列表,不发起下载,
 // 也不再重新过滤:启动时若源临时不可用,重新过滤会把列表误删,失去缓存的意义。
-func (m *Manager) loadCachedBaselineExtraPackages() {
-	pkgs := loadBaselineExtraPackages()
-	m.setBaselineExtraPackages(pkgs)
+func (m *Manager) loadCachedExtraPackages() {
+	pkgs := loadExtraPackages()
+	m.setExtraPackages(pkgs)
 	// 同步行式列表,保证重启后传给增量更新的文件与缓存一致
-	if err := writeBaselineExtraPackagesList(pkgs); err != nil {
-		logger.Warningf("write baseline package list file failed: %v", err)
+	if err := writeExtraPackagesList(pkgs); err != nil {
+		logger.Warningf("write extra package list file failed: %v", err)
 	}
-	logger.Infof("cached baseline extra packages: %v", pkgs)
+	logger.Infof("cached extra packages: %v", pkgs)
 }
 
-// clearBaselineExtraPackages 同步清空内存与缓存中的额外包列表,让列表、大小、下载和安装
+// clearExtraPackages 同步清空内存与缓存中的额外包列表,让列表、大小、下载和安装
 // 都回退到不带额外包的状态。
-func (m *Manager) clearBaselineExtraPackages() {
-	m.setBaselineExtraPackages(nil)
-	if err := saveBaselineExtraPackages(nil); err != nil {
-		logger.Warningf("clear baseline extra packages cache failed: %v", err)
+func (m *Manager) clearExtraPackages() {
+	m.setExtraPackages(nil)
+	if err := saveExtraPackages(nil); err != nil {
+		logger.Warningf("clear extra packages cache failed: %v", err)
 	}
 }
 
-func (m *Manager) setBaselineExtraPackages(pkgs []string) {
-	m.baselineMu.Lock()
-	m.baselineExtraPackages = pkgs
-	m.baselineMu.Unlock()
+func (m *Manager) setExtraPackages(pkgs []string) {
+	m.extraPackagesMu.Lock()
+	m.extraPackages = pkgs
+	m.extraPackagesMu.Unlock()
 }
 
-func (m *Manager) getBaselineExtraPackages() []string {
-	m.baselineMu.RLock()
-	defer m.baselineMu.RUnlock()
-	return slices.Clone(m.baselineExtraPackages)
+func (m *Manager) getExtraPackages() []string {
+	m.extraPackagesMu.RLock()
+	defer m.extraPackagesMu.RUnlock()
+	return slices.Clone(m.extraPackages)
 }
 
-// distUpgradePackages 返回 dist-upgrade 需要显式指定的包列表:coreList 与基线额外包。
-// dist-upgrade 不会自动安装非依赖关系的新包,基线包挑选出的额外包必须显式列出才会被安装。
-// 额外包只存在于系统更新仓库,因此只有 mode 包含 SystemUpdate 时才带上:其余模式的
-// apt 命令被限制在其他仓库,带上会以 "Unable to locate package" 中止整条升级。
+// distUpgradePackages 返回 dist-upgrade 需要显式指定的包列表:coreList 与额外包。
+// dist-upgrade 不会自动安装非依赖关系的新包,各来源挑选出的额外包必须显式列出才会被安装。
+// 额外包(无论来自基线包还是 utcs)都必须在系统更新仓库有候选版本(采集阶段已校验),
+// 因此只有 mode 包含 SystemUpdate 时才带上:其余模式的 apt 命令被限制在其他仓库,
+// 带上会以 "Unable to locate package" 中止整条升级。
 // coreList 里的包已安装,apt 可从 dpkg status 定位,不受仓库限制影响。
 func (m *Manager) distUpgradePackages(mode system.UpdateType) []string {
-	extraPkgs := m.getBaselineExtraPackages()
+	extraPkgs := m.getExtraPackages()
 	pkgs := make([]string, 0, len(m.coreList)+len(extraPkgs))
 	pkgs = append(pkgs, m.coreList...)
 	if mode&system.SystemUpdate != 0 {

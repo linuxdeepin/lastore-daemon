@@ -105,9 +105,9 @@ type Manager struct {
 	coreList   []string
 	updateTime string // 定时时间，记录定时更新通知，防止重复发通知
 
-	// baselineExtraPackages 基线包按环境条件挑选出、需加入更新流程的额外包
-	baselineExtraPackages []string
-	baselineMu            sync.RWMutex
+	// extraPackages 基线包与本机 utcs 按环境条件挑选出、需加入更新流程的额外包
+	extraPackages   []string
+	extraPackagesMu sync.RWMutex
 
 	checkDpkgCapabilityOnce sync.Once
 	sysPowerWatchOnce       sync.Once
@@ -352,8 +352,8 @@ func (m *Manager) initStatusManager() {
 		m.PropsMu.Unlock()
 	})
 	m.statusManager.InitModifyData()
-	// 系统更新仓库的大小计算需要带上基线包挑选出的额外包
-	m.statusManager.SetExtraPackagesFn(m.getBaselineExtraPackages)
+	// 系统更新仓库的大小计算需要带上各来源挑选出的额外包
+	m.statusManager.SetExtraPackagesFn(m.getExtraPackages)
 	logger.Debug("initStatusManager cost:", time.Since(startTime))
 }
 

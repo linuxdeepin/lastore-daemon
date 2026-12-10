@@ -45,7 +45,7 @@ func TestDistUpgradePackagesGatesExtraPackagesByMode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := &Manager{coreList: []string{"core-a", "core-b"}}
 			// core-a 同时出现在额外包里,用于确认去重
-			m.setBaselineExtraPackages([]string{"extra-a", "extra-b", "core-a"})
+			m.setExtraPackages([]string{"extra-a", "extra-b", "core-a"})
 			assert.Equal(t, tt.want, m.distUpgradePackages(tt.mode))
 		})
 	}
@@ -53,7 +53,7 @@ func TestDistUpgradePackagesGatesExtraPackagesByMode(t *testing.T) {
 
 func TestSystemUpdateQueryPackagesByMode(t *testing.T) {
 	m := &Manager{coreList: []string{"core-a"}}
-	m.setBaselineExtraPackages([]string{"extra-a"})
+	m.setExtraPackages([]string{"extra-a"})
 
 	// 不含系统更新时保持原有行为:不带任何包,由 apt 统计该仓库的全部升级
 	assert.Nil(t, m.systemUpdateQueryPackages(system.SecurityUpdate))
@@ -89,22 +89,31 @@ func saveTestGlobals(t *testing.T) {
 	oldListPath := baselineExtraPackagesListPath
 	oldAptGetBin := baselineAptGetBin
 	oldCollect := collectBaselineExtraPackagesFn
+	oldExtraCollect := collectExtraPackagesFn
+	oldUtcsBin := utcsBin
+	oldUtcsCollect := collectUtcsExtraPackagesFn
 	oldInstalled := baselinePkgInstalled
 	oldAvailable := baselinePkgAvailable
 	oldSource := system.SystemUpdateSource
 	baselineExtraPackagesListPath = filepath.Join(t.TempDir(), "baseline_packages.list")
+	// 默认不引入 utcs 来源:单元测试不能依赖宿主机是否安装了 utcs
+	utcsBin = filepath.Join(t.TempDir(), "utcs-not-installed")
+	collectUtcsExtraPackagesFn = func(context.Context) ([]string, error) { return nil, nil }
 	t.Cleanup(func() {
 		baselinePkgsCachePath = oldCachePath
 		baselineExtraPackagesListPath = oldListPath
 		baselineAptGetBin = oldAptGetBin
 		collectBaselineExtraPackagesFn = oldCollect
+		collectExtraPackagesFn = oldExtraCollect
+		utcsBin = oldUtcsBin
+		collectUtcsExtraPackagesFn = oldUtcsCollect
 		baselinePkgInstalled = oldInstalled
 		baselinePkgAvailable = oldAvailable
 		system.SystemUpdateSource = oldSource
 	})
 }
 
-func TestCheckBaselinePackagesInstallable(t *testing.T) {
+func TestCheckExtraPackagesInstallable(t *testing.T) {
 	saveTestGlobals(t)
 	system.SystemUpdateSource = t.TempDir()
 	argsFile := filepath.Join(t.TempDir(), "args")
@@ -112,13 +121,13 @@ func TestCheckBaselinePackagesInstallable(t *testing.T) {
 
 	t.Run("no extra package skips the simulation", func(t *testing.T) {
 		baselineAptGetBin = filepath.Join(t.TempDir(), "does-not-exist")
-		assert.True(t, checkBaselinePackagesInstallable(context.Background(), []string{"core-a"}, nil))
+		assert.True(t, checkExtraPackagesInstallable(context.Background(), []string{"core-a"}, nil))
 	})
 
 	t.Run("installable extra packages keep the list", func(t *testing.T) {
 		require.NoError(t, os.RemoveAll(argsFile))
 		baselineAptGetBin = writeFakeAptGet(t, 0)
-		assert.True(t, checkBaselinePackagesInstallable(context.Background(), []string{"core-a"}, []string{"extra-a"}))
+		assert.True(t, checkExtraPackagesInstallable(context.Background(), []string{"core-a"}, []string{"extra-a"}))
 		content, err := os.ReadFile(argsFile)
 		require.NoError(t, err)
 		args := strings.Split(strings.TrimSpace(string(content)), "\n")
@@ -131,7 +140,7 @@ func TestCheckBaselinePackagesInstallable(t *testing.T) {
 
 	t.Run("uninstallable extra packages are rejected", func(t *testing.T) {
 		baselineAptGetBin = writeFakeAptGet(t, 100)
-		assert.False(t, checkBaselinePackagesInstallable(context.Background(), []string{"core-a"}, []string{"extra-a"}))
+		assert.False(t, checkExtraPackagesInstallable(context.Background(), []string{"core-a"}, []string{"extra-a"}))
 	})
 
 	t.Run("missing system source fails closed", func(t *testing.T) {
@@ -139,70 +148,70 @@ func TestCheckBaselinePackagesInstallable(t *testing.T) {
 		system.SystemUpdateSource = filepath.Join(t.TempDir(), "missing")
 		t.Cleanup(func() { system.SystemUpdateSource = oldSource })
 		baselineAptGetBin = writeFakeAptGet(t, 0)
-		assert.False(t, checkBaselinePackagesInstallable(context.Background(), []string{"core-a"}, []string{"extra-a"}))
+		assert.False(t, checkExtraPackagesInstallable(context.Background(), []string{"core-a"}, []string{"extra-a"}))
 	})
 
 	t.Run("extra packages that add removals are rejected", func(t *testing.T) {
 		baselineAptGetBin = writeFakeAptGetPlan(t,
 			"echo 'The following packages will be REMOVED:'\necho '  pkg-shared'",
 			"echo 'The following packages will be REMOVED:'\necho '  pkg-shared'\necho '  pkg-extra'")
-		assert.False(t, checkBaselinePackagesInstallable(context.Background(), []string{"core-a"}, []string{"extra-a"}))
+		assert.False(t, checkExtraPackagesInstallable(context.Background(), []string{"core-a"}, []string{"extra-a"}))
 	})
 
 	t.Run("removals shared with the ordinary plan are accepted", func(t *testing.T) {
 		baselineAptGetBin = writeFakeAptGetPlan(t,
 			"echo 'The following packages will be REMOVED:'\necho '  pkg-shared'",
 			"echo 'The following packages will be REMOVED:'\necho '  pkg-shared'")
-		assert.True(t, checkBaselinePackagesInstallable(context.Background(), []string{"core-a"}, []string{"extra-a"}))
+		assert.True(t, checkExtraPackagesInstallable(context.Background(), []string{"core-a"}, []string{"extra-a"}))
 	})
 
 	t.Run("extra packages that add downgrades are rejected", func(t *testing.T) {
 		baselineAptGetBin = writeFakeAptGetPlan(t,
 			"true",
 			"echo 'The following packages will be DOWNGRADED:'\necho '  pkg-downgraded'")
-		assert.False(t, checkBaselinePackagesInstallable(context.Background(), []string{"core-a"}, []string{"extra-a"}))
+		assert.False(t, checkExtraPackagesInstallable(context.Background(), []string{"core-a"}, []string{"extra-a"}))
 	})
 
 	t.Run("canceled context is rejected", func(t *testing.T) {
 		baselineAptGetBin = writeFakeAptGet(t, 0)
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
-		assert.False(t, checkBaselinePackagesInstallable(ctx, []string{"core-a"}, []string{"extra-a"}))
+		assert.False(t, checkExtraPackagesInstallable(ctx, []string{"core-a"}, []string{"extra-a"}))
 	})
 }
 
-func TestSaveBaselineExtraPackagesEmpty(t *testing.T) {
+func TestSaveExtraPackagesEmpty(t *testing.T) {
 	saveTestGlobals(t)
 	baselinePkgsCachePath = filepath.Join(t.TempDir(), "baseline_packages.json")
 
-	require.NoError(t, saveBaselineExtraPackages(nil))
+	require.NoError(t, saveExtraPackages(nil))
 	content, err := os.ReadFile(baselinePkgsCachePath)
 	require.NoError(t, err)
 	assert.Equal(t, "[]", string(content))
 	content, err = os.ReadFile(baselineExtraPackagesListPath)
 	require.NoError(t, err)
 	assert.Empty(t, string(content))
-	assert.Empty(t, loadBaselineExtraPackages())
+	assert.Empty(t, loadExtraPackages())
 }
 
-func TestBaselineExtraPackagesListFile(t *testing.T) {
+func TestExtraPackagesListFile(t *testing.T) {
 	saveTestGlobals(t)
 	baselinePkgsCachePath = filepath.Join(t.TempDir(), "baseline_packages.json")
 
-	require.NoError(t, saveBaselineExtraPackages([]string{"pkg-a", "pkg-b"}))
+	require.NoError(t, saveExtraPackages([]string{"pkg-a", "pkg-b"}))
 	content, err := os.ReadFile(baselineExtraPackagesListPath)
 	require.NoError(t, err)
 	assert.Equal(t, "pkg-a\npkg-b\n", string(content))
 
 	// 列表置空时行式文件同步清空
 	m := &Manager{}
-	m.clearBaselineExtraPackages()
+	m.clearExtraPackages()
 	content, err = os.ReadFile(baselineExtraPackagesListPath)
 	require.NoError(t, err)
 	assert.Empty(t, string(content))
 }
 
-func TestRefreshBaselineExtraPackages(t *testing.T) {
+func TestRefreshExtraPackages(t *testing.T) {
 	saveTestGlobals(t)
 	baselinePkgsCachePath = filepath.Join(t.TempDir(), "baseline_packages.json")
 	system.SystemUpdateSource = t.TempDir()
@@ -229,30 +238,30 @@ func TestRefreshBaselineExtraPackages(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// 旧缓存必须被本轮结论覆盖,不能被沿用
-			require.NoError(t, saveBaselineExtraPackages([]string{"stale-extra"}))
+			require.NoError(t, saveExtraPackages([]string{"stale-extra"}))
 			collectBaselineExtraPackagesFn = tt.collect
 			baselineAptGetBin = writeFakeAptGet(t, tt.aptExit)
 
 			m := &Manager{coreList: []string{"core-a"}}
-			m.refreshBaselineExtraPackages()
+			m.refreshExtraPackages()
 
-			assert.Equal(t, tt.want, m.getBaselineExtraPackages())
-			assert.ElementsMatch(t, tt.want, loadBaselineExtraPackages())
+			assert.Equal(t, tt.want, m.getExtraPackages())
+			assert.ElementsMatch(t, tt.want, loadExtraPackages())
 		})
 	}
 }
 
-func TestLoadCachedBaselineExtraPackagesTrustsCache(t *testing.T) {
+func TestLoadCachedExtraPackagesTrustsCache(t *testing.T) {
 	saveTestGlobals(t)
 	baselinePkgsCachePath = filepath.Join(t.TempDir(), "baseline_packages.json")
-	require.NoError(t, saveBaselineExtraPackages([]string{"pkg-a"}))
+	require.NoError(t, saveExtraPackages([]string{"pkg-a"}))
 	baselinePkgAvailable = func(string) bool { return false }
 
 	m := &Manager{}
-	m.loadCachedBaselineExtraPackages()
+	m.loadCachedExtraPackages()
 
 	// 缓存写入前已经校验过,启动时不应再探测(探测失败会把列表误删)
-	assert.Equal(t, []string{"pkg-a"}, m.getBaselineExtraPackages())
+	assert.Equal(t, []string{"pkg-a"}, m.getExtraPackages())
 	content, err := os.ReadFile(baselineExtraPackagesListPath)
 	require.NoError(t, err)
 	assert.Equal(t, "pkg-a\n", string(content))
