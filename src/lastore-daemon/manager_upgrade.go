@@ -422,7 +422,7 @@ func (m *Manager) distUpgrade(sender dbus.Sender, mode system.UpdateType,
 				// 只带 coreList(其中包已安装,apt 可从 dpkg status 定位)。
 				"UnknownPackages": m.coreList,
 				// 额外包快照由 CreateJob 按 job 的有效源集合挂载,第三方 job 不会带上
-				"ExtraPackages": m.getBaselineExtraPackages(),
+				"ExtraPackages": m.getExtraPackages(),
 			}
 			isExist, job, err = m.jobManager.CreateJob("", system.DistUpgradeJobType, m.distUpgradePackages(mode), environ, option)
 		}
