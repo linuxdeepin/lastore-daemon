@@ -1,3 +1,12 @@
+lastore-daemon (6.2.78) unstable; urgency=medium
+
+  * feat(guard): verify protected packages after upgrades
+  * feat(guard): protect system packages against accidental removal
+  * fix: accept codename change in apt-get update for source update
+    (#528)
+
+ -- wangzhaohui <wangzhaohui@uniontech.com>  Fri, 11 Dec 2026 17:34:07 +0800
+
 lastore-daemon (6.2.77) unstable; urgency=medium
 
   * Revert protection against accidental removal of system packages.
