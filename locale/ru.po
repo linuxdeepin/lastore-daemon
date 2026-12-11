@@ -19,7 +19,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-02-04 16:19+0800\n"
+"POT-Creation-Date: 2026-12-10 17:02+0800\n"
 "PO-Revision-Date: 2025-04-25 05:57+0000\n"
 "Last-Translator: Basil Russu <basil_russu@hotmail.com>, 2026\n"
 "Language-Team: Russian (https://app.transifex.com/linuxdeepin/teams/3617/ru/)\n"
@@ -29,156 +29,152 @@ msgstr ""
 "Language: ru\n"
 "Plural-Forms: nplurals=4; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : n%10==0 || (n%10>=5 && n%10<=9) || (n%100>=11 && n%100<=14)? 2 : 3);\n"
 
-#: ../src/lastore-daemon/inhibitor.go:44
+#: ../src/lastore-daemon/inhibitor.go:30
 msgid "Installing updates..."
 msgstr "Установка обновлений..."
 
-#: ../src/lastore-daemon/inhibitor.go:46
+#: ../src/lastore-daemon/inhibitor.go:32
 msgid "Tasks are running..."
 msgstr "Операции выполняются..."
 
-#: ../src/lastore-daemon/inhibitor.go:48
-msgid "Preventing from shutting down"
-msgstr "Предотвращение выключения"
-
-#: ../src/lastore-daemon/main.go:195 ../src/lastore-daemon/main.go:199
+#: ../src/lastore-daemon/main.go:204 ../src/lastore-daemon/main.go:208
 msgid "Control Center"
 msgstr "Центр управления"
 
-#: ../src/lastore-daemon/main.go:197
+#: ../src/lastore-daemon/main.go:206
 msgid "App Store"
 msgstr "Магазин приложений"
 
-#: ../src/lastore-daemon/manager.go:485
+#: ../src/lastore-daemon/manager.go:589
 msgid "Removed successfully"
 msgstr "Успешно удалено"
 
-#: ../src/lastore-daemon/manager.go:490
+#: ../src/lastore-daemon/manager.go:594
 msgid "Failed to remove the app"
 msgstr "Не удалось удалить приложение"
 
-#: ../src/lastore-daemon/manager.go:493
+#: ../src/lastore-daemon/manager.go:597
 msgid "Retry"
 msgstr "Повторить"
 
-#: ../src/lastore-daemon/manager.go:495
+#: ../src/lastore-daemon/manager.go:599
 msgid "Cancel"
 msgstr "Отмена"
 
-#: ../src/lastore-daemon/manager.go:529
+#: ../src/lastore-daemon/manager.go:645
 msgid "Package cache wiped"
 msgstr "Сброс кэша пакета"
 
-#: ../src/lastore-daemon/manager_check.go:48
+#: ../src/lastore-daemon/manager_check.go:46
 msgid "Checking and installing updates..."
 msgstr "Проверка и установка обновлений..."
 
-#: ../src/lastore-daemon/manager_download.go:92
-#: ../src/lastore-daemon/manager_download.go:206
+#: ../src/lastore-daemon/manager_download.go:194
+#: ../src/lastore-daemon/manager_download.go:340
 #, c-format
 msgid "Downloading updates failed. Please free up %s disk space first."
 msgstr ""
 
-#: ../src/lastore-daemon/manager_download.go:124
+#: ../src/lastore-daemon/manager_download.go:242
 msgid ""
 "New version available! The download of the update package will begin shortly"
 msgstr ""
 
-#: ../src/lastore-daemon/manager_download.go:154
+#: ../src/lastore-daemon/manager_download.go:276
 msgid "New version available! Downloading..."
 msgstr "Новая версия доступна! Загрузка..."
 
-#: ../src/lastore-daemon/manager_download.go:157
-#: ../src/lastore-daemon/manager_download.go:224
-#: ../src/lastore-daemon/manager_update.go:238
-#: ../src/lastore-daemon/manager_update.go:294
+#: ../src/lastore-daemon/manager_download.go:279
+#: ../src/lastore-daemon/manager_download.go:355
+#: ../src/lastore-daemon/manager_update.go:253
+#: ../src/lastore-daemon/manager_update.go:317
 msgid "View"
 msgstr "Просмотр"
 
-#: ../src/lastore-daemon/manager_download.go:212
-#: ../src/lastore-daemon/manager_upgrade.go:672
+#: ../src/lastore-daemon/manager_download.go:348
+#: ../src/lastore-daemon/manager_upgrade.go:712
 msgid "Updates failed: damaged files. Please update again."
 msgstr ""
 "Обновление не удалось: файлы повреждены. Пожалуйста, попробуйте еще раз."
 
-#: ../src/lastore-daemon/manager_download.go:213
-#: ../src/lastore-daemon/manager_upgrade.go:673
+#: ../src/lastore-daemon/manager_download.go:349
+#: ../src/lastore-daemon/manager_upgrade.go:713
 msgid "Try Again"
 msgstr "Попробовать снова"
 
-#: ../src/lastore-daemon/manager_download.go:223
+#: ../src/lastore-daemon/manager_download.go:354
 msgid "Downloading updates failed. Please check your network."
 msgstr ""
 "Не удалось загрузить обновления. Пожалуйста, проверьте интернет соединение."
 
-#: ../src/lastore-daemon/manager_download.go:287
+#: ../src/lastore-daemon/manager_download.go:418
 msgid ""
 "Downloading completed. You can install updates when shutdown or reboot."
 msgstr ""
 "Загрузка завершена. Вы можете установить обновления при выключении или "
 "перезагрузке."
 
-#: ../src/lastore-daemon/manager_download.go:290
+#: ../src/lastore-daemon/manager_download.go:421
 msgid "Update Now"
 msgstr "Обновить сейчас"
 
-#: ../src/lastore-daemon/manager_download.go:292
+#: ../src/lastore-daemon/manager_download.go:423
 msgid "Dismiss"
 msgstr "Отклонить"
 
-#: ../src/lastore-daemon/manager_download.go:300
+#: ../src/lastore-daemon/manager_download.go:431
 #, c-format
 msgid "Downloading completed. The computer will be updated at %s"
 msgstr ""
 
-#: ../src/lastore-daemon/manager_update.go:237
+#: ../src/lastore-daemon/manager_update.go:252
 msgid "New version available!"
 msgstr "Доступна новая версия!"
 
-#: ../src/lastore-daemon/manager_update.go:243
+#: ../src/lastore-daemon/manager_update.go:258
 msgid "New version available! Please go to control-center to check"
 msgstr ""
 
-#: ../src/lastore-daemon/manager_update.go:293
+#: ../src/lastore-daemon/manager_update.go:316
 msgid "Failed to check for updates. Please check your network."
 msgstr ""
 "Не удалось проверить наличие обновлений. Проверьте интернет соединение."
 
-#: ../src/lastore-daemon/manager_update.go:299
+#: ../src/lastore-daemon/manager_update.go:322
 msgid "Failed to check for updates. Please clean up your disk first."
 msgstr ""
 "Не удалось проверить наличие обновлений. Пожалуйста, сначала очистите диск."
 
-#: ../src/lastore-daemon/manager_update.go:370
+#: ../src/lastore-daemon/manager_update.go:407
 msgid "timer has changed. Please reboot to take effect"
 msgstr ""
 
-#: ../src/lastore-daemon/manager_update.go:703
+#: ../src/lastore-daemon/manager_update.go:851
 #, c-format
 msgid "The computer will be updated at %s"
 msgstr ""
 
-#: ../src/lastore-daemon/manager_upgrade.go:104
+#: ../src/lastore-daemon/manager_upgrade.go:111
 msgid "Backing up and installing updates..."
 msgstr "Резервное копирование и установка обновлений..."
 
-#: ../src/lastore-daemon/manager_upgrade.go:204
+#: ../src/lastore-daemon/manager_upgrade.go:216
 msgid "Start to update. Please do not shutdown"
 msgstr ""
 
-#: ../src/lastore-daemon/manager_upgrade.go:267
+#: ../src/lastore-daemon/manager_upgrade.go:292
 msgid "Backup failed!"
 msgstr "Ошибка при резервном копировании!"
 
-#: ../src/lastore-daemon/manager_upgrade.go:268
+#: ../src/lastore-daemon/manager_upgrade.go:293
 msgid "Back Up Again"
 msgstr "Создать резервную копию повторно"
 
-#: ../src/lastore-daemon/manager_upgrade.go:268
+#: ../src/lastore-daemon/manager_upgrade.go:293
 msgid "Proceed to Update"
 msgstr "Приступить к обновлению"
 
-#: ../src/lastore-daemon/manager_upgrade.go:605
+#: ../src/lastore-daemon/manager_upgrade.go:648
 msgid ""
 "The battery capacity is lower than 60%. To get successful updates, please "
 "plug in."
@@ -186,7 +182,7 @@ msgstr ""
 "Заряд аккумулятора составляет меньше 60%. Для успешного обновления, "
 "пожалуйста, подключите устройство к сети."
 
-#: ../src/lastore-daemon/manager_upgrade.go:683
+#: ../src/lastore-daemon/manager_upgrade.go:723
 msgid ""
 "Updates failed: insufficient disk space. Please reboot to avoid the effect "
 "on your system."
@@ -194,38 +190,43 @@ msgstr ""
 "Обновление не удалось: недостаточно места на диске. Пожалуйста, "
 "перезагрузитесь, чтобы избежать последствий для вашей системы."
 
-#: ../src/lastore-daemon/manager_upgrade.go:684
-#: ../src/lastore-daemon/manager_upgrade.go:701
+#: ../src/lastore-daemon/manager_upgrade.go:724
+#: ../src/lastore-daemon/manager_upgrade.go:743
 msgid "Reboot"
 msgstr "Перезагрузка"
 
-#: ../src/lastore-daemon/manager_upgrade.go:688
+#: ../src/lastore-daemon/manager_upgrade.go:730
 msgid "Updates failed: insufficient disk space."
 msgstr "Ошибка обновления: недостаточно места на диске"
 
-#: ../src/lastore-daemon/manager_upgrade.go:700
+#: ../src/lastore-daemon/manager_upgrade.go:742
 msgid "Updates failed. Please reboot to avoid the effect on your system."
 msgstr ""
 "Обновление не удалось. Пожалуйста, перезагрузитесь, чтобы избежать "
 "последствий для вашей системы."
 
-#: ../src/lastore-daemon/manager_upgrade.go:705
+#: ../src/lastore-daemon/manager_upgrade.go:749
 msgid "Updates failed."
 msgstr "Ошибка при обновлении"
 
-#: ../src/lastore-daemon/manager_upgrade.go:795
+#: ../src/lastore-daemon/manager_upgrade.go:846
 msgid "Updates successful"
 msgstr "Обновления завершены успешно"
 
-#: ../src/lastore-daemon/manager_upgrade.go:796
+#: ../src/lastore-daemon/manager_upgrade.go:847
 msgid "Restart the computer to use the system and applications properly."
 msgstr ""
 "Перезагрузите компьютер, чтобы правильно использовать систему и приложения."
 
-#: ../src/lastore-daemon/manager_upgrade.go:797
+#: ../src/lastore-daemon/manager_upgrade.go:848
 msgid "Reboot Later"
 msgstr "Перезагрузить позже"
 
-#: ../src/lastore-daemon/manager_upgrade.go:797
+#: ../src/lastore-daemon/manager_upgrade.go:848
 msgid "Reboot Now"
 msgstr "Перезагрузить сейчас"
+
+#: ../usr/libexec/lastore-daemon/package_guard_policy.py:44
+#, python-format
+msgid "Error: Protected packages, removal blocked: %s"
+msgstr ""
