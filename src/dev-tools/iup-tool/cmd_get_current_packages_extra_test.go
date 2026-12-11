@@ -5,13 +5,73 @@
 package main
 
 import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
+
+func TestCurrentPackageScriptsAllStages(t *testing.T) {
+	fields := map[string]string{
+		"preCheck": "pre_upgrade_check", "midCheck": "mid_upgrade_check", "postCheck": "post_upgrade_check",
+		"preUpdateCheck": "pre_update_check", "postUpdateCheck": "post_update_check",
+		"preDownloadCheck": "pre_download_check", "postDownloadCheck": "post_download_check",
+		"preBackupCheck": "pre_backup_check", "postBackupCheck": "post_backup_check",
+	}
+	for field, dir := range fields {
+		for name, encoding := range map[string]*base64.Encoding{"padded": base64.StdEncoding, "raw": base64.RawStdEncoding} {
+			t.Run(field+"/"+name, func(t *testing.T) {
+				content := "#!/bin/sh\necho inspect-only\n"
+				data := fmt.Sprintf(`{%q:[{"name":"test.sh","shell":%q}]}`, field, encoding.EncodeToString([]byte(content)))
+				pkgs := getCurrentPkgListsData([]byte(data))
+				require.NotNil(t, pkgs)
+				var out bytes.Buffer
+				require.NoError(t, printCurrentPackageScripts(&out, pkgs))
+				assert.Equal(t, "===== "+field+" / test.sh =====\nLastore-daemon destination: "+CheckBaseDir+"/"+dir+"/test.sh\n\n"+content+"\n", out.String())
+			})
+		}
+	}
+}
+
+func TestCurrentPackageScriptsInvalidBase64(t *testing.T) {
+	pkgs := &PreInstalledPkgMeta{PreCheck: []ShellCheck{{Name: "bad.sh", Shell: "!invalid!"}}}
+	var out bytes.Buffer
+	err := printCurrentPackageScripts(&out, pkgs)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "preCheck/bad.sh")
+}
+
+func TestCurrentPackageScriptsEmpty(t *testing.T) {
+	var out bytes.Buffer
+	require.NoError(t, printCurrentPackageScripts(&out, &PreInstalledPkgMeta{}))
+	assert.Empty(t, out.String())
+}
+
+func TestCurrentPackageScriptsTerminalControls(t *testing.T) {
+	name := "bad\x1b[2J\n\r\t.sh"
+	content := "#!/bin/sh\n\techo 中文\n\x1b]52;c;clipboard\a\r\b\x00\x7f\u009b\u202e"
+	pkgs := &PreInstalledPkgMeta{PreCheck: []ShellCheck{{Name: name, Shell: base64.StdEncoding.EncodeToString([]byte(content))}}}
+	var out bytes.Buffer
+	require.NoError(t, printCurrentPackageScripts(&out, pkgs))
+	safeName := `bad\x1b[2J\n\r\t.sh`
+	assert.Contains(t, out.String(), "===== preCheck / "+safeName+" =====\n")
+	assert.Contains(t, out.String(), "destination: "+CheckBaseDir+"/pre_upgrade_check/"+safeName+"\n")
+	assert.Contains(t, out.String(), "#!/bin/sh\n\techo 中文\n"+`\x1b]52;c;clipboard\a\r\b\x00\x7f\u009b\u202e`)
+	for _, control := range []string{"\x1b", "\a", "\r", "\b", "\x00", "\x7f", "\u009b", "\u202e"} {
+		assert.NotContains(t, out.String(), control)
+	}
+	pkgs.PreCheck[0].Shell = "!invalid!"
+	err := printCurrentPackageScripts(io.Discard, pkgs)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), safeName)
+	assert.NotContains(t, err.Error(), "\x1b")
+}
 
 func TestRunGetCurrentPackagesBaselineRequired(t *testing.T) {
 	restore, code := stubExit()

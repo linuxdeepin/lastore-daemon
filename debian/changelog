@@ -1,3 +1,43 @@
+lastore-daemon (6.2.77) unstable; urgency=medium
+
+  * Revert protection against accidental removal of system packages.
+  * Revert verification of protected packages after upgrades.
+
+ -- electricface <songwentai@uniontech.com>  Wed, 09 Dec 2026 17:38:25 +0800
+
+lastore-daemon (6.2.76) unstable; urgency=medium
+
+  * feat(guard): verify protected packages after upgrades
+  * feat(guard): protect system packages against accidental removal
+  * fix: add dde group D-Bus policy for Lastore1 PowerOff access (#525)
+  * fix: keep appstore_intranet.list in install source set (#524)
+  * fix(smartmirror): tolerate APT warnings and decouple tests from the host
+
+ -- electricface <songwentai@uniontech.com>  Wed, 09 Dec 2026 15:54:09 +0800
+
+lastore-daemon (6.2.75) unstable; urgency=medium
+
+  * fix(smartmirror): reject mirrors that serve the wrong object size
+  * fix(smartmirror): verify per-file availability before selecting a mirror
+  * fix: add appstore_intranet.list to non-unknown-sources (#519)
+  * refactor(agent): remove obsolete lastore-agent (#516)
+
+ -- xiamengliang <xiamengliang@uniontech.com>  Wed, 25 Nov 2026 11:32:15 +0800
+
+lastore-daemon (6.2.74) unstable; urgency=medium
+
+  * fix(smartmirror): reset removed mirror source before building APT system
+  * test: make no-dist-upgrade-mode case deterministic
+  * test: mock apt commands and system checks in test cases
+  * fix(update-tools): restore missing check configuration
+  * fix(iup-tool): escape terminal controls in script output
+  * feat(iup-tool): display check scripts and deployment paths
+  * fix: separate unstable config reading from conversion
+  * test: disable flaky GetUpdateDetailsRealtime case (#508)
+  * test: skip flaky unit tests on the mips64el builder (#507)
+
+ -- xiamengliang <xiamengliang@uniontech.com>  Fri, 13 Nov 2026 13:14:36 +0800
+
 lastore-daemon (6.2.73) unstable; urgency=medium
 
   * fix(security): move root temp files from /tmp to /run/lastore (#503)
