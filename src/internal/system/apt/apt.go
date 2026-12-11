@@ -86,7 +86,7 @@ func createCommandLine(cmdType string, cmdArgs []string) *exec.Cmd {
 		args = append(args, cmdArgs...)
 	case system.UpdateSourceJobType:
 		args = append(args, cmdArgs...)
-		args = append(args, "-o", "APT::Status-Fd=3", "update", "--fix-missing")
+		args = append(args, "-o", "APT::Status-Fd=3", "update", "--fix-missing", "--allow-releaseinfo-change")
 		return exec.Command(AptGetBinPath, args...)
 	case system.CleanJobType:
 		return exec.Command(LastoreAptCleanBinPath)
