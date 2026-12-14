@@ -1000,6 +1000,10 @@ const (
 	// Notification action for View/Retry/UpdateNow: open the update page via DBus
 	actionShowUpdateModule = "dbus-send,--session,--print-reply,--dest=org.deepin.dde.ControlCenter1,/org/deepin/dde/ControlCenter1,org.deepin.dde.ControlCenter1.ShowModule,string:update"
 
+	// 通知中"查看"按钮的动作(网络错误): 通过 DBus 调用控制中心打开网络页面
+	// Notification action for View (network error): open the network page via DBus
+	actionShowNetworkModule = "dbus-send,--session,--print-reply,--dest=org.deepin.dde.ControlCenter1,/org/deepin/dde/ControlCenter1,org.deepin.dde.ControlCenter1.ShowModule,string:network"
+
 	// 通知中"重启"按钮的动作(Wayland会话): treeland下无ShutdownFront1,通过SessionManager1重启
 	// Notification action for Reboot in Wayland sessions: SessionManager1.RequestReboot
 	actionRebootSessionManager = "dbus-send,--session,--print-reply,--dest=org.deepin.dde.SessionManager1,/org/deepin/dde/SessionManager1,org.deepin.dde.SessionManager1.RequestReboot"

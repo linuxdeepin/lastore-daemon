@@ -315,7 +315,7 @@ func (m *Manager) updateSource(sender dbus.Sender) (*Job, error) {
 					if strings.Contains(errorContent.ErrType.String(), system.ErrorFetchFailed.String()) || strings.Contains(errorContent.ErrType.String(), system.ErrorIndexDownloadFailed.String()) {
 						msg := gettext.Tr("Failed to check for updates. Please check your network.")
 						action := []string{"view", gettext.Tr("View")}
-						hints := map[string]dbus.Variant{"x-deepin-action-view": dbus.MakeVariant("dde-control-center,-m,network")}
+						hints := map[string]dbus.Variant{"x-deepin-action-view": dbus.MakeVariant(actionShowNetworkModule)}
 						go m.sendNotify(updateNotifyShowOptional, 0, "preferences-system", "", msg, action, hints, system.NotifyExpireTimeoutDefault)
 					}
 					if strings.Contains(errorContent.ErrType.String(), system.ErrorInsufficientSpace.String()) {

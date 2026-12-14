@@ -353,7 +353,7 @@ func (m *Manager) prepareDistUpgrade(sender dbus.Sender, origin system.UpdateTyp
 						// 网络原因下载更新失败
 						msg := gettext.Tr("Downloading updates failed. Please check your network.")
 						action := []string{"view", gettext.Tr("View")}
-						hints := map[string]dbus.Variant{"x-deepin-action-view": dbus.MakeVariant("dde-control-center,-m,network")}
+						hints := map[string]dbus.Variant{"x-deepin-action-view": dbus.MakeVariant(actionShowNetworkModule)}
 						go m.sendNotify(updateNotifyShowOptional, 0, "preferences-system", "", msg, action, hints, system.NotifyExpireTimeoutDefault)
 					}
 				}
