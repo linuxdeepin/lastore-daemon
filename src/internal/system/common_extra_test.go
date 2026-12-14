@@ -147,3 +147,33 @@ func TestGetFreeSpaceError(t *testing.T) {
 	_, err := GetFreeSpace("/nonexistent/path/xyz123")
 	assert.Error(t, err)
 }
+
+func TestIsCommunityTrue(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "os-version")
+	require.NoError(t, os.WriteFile(path, []byte("[Version]\nEditionName=Community\n"), 0644))
+
+	old := osVersionFile
+	osVersionFile = path
+	t.Cleanup(func() { osVersionFile = old })
+
+	assert.True(t, IsCommunity())
+}
+
+func TestIsCommunityFalse(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "os-version")
+	require.NoError(t, os.WriteFile(path, []byte("[Version]\nEditionName=Professional\n"), 0644))
+
+	old := osVersionFile
+	osVersionFile = path
+	t.Cleanup(func() { osVersionFile = old })
+
+	assert.False(t, IsCommunity())
+}
+
+func TestIsCommunityNoVersionFile(t *testing.T) {
+	old := osVersionFile
+	osVersionFile = filepath.Join(t.TempDir(), "nonexistent-os-version")
+	t.Cleanup(func() { osVersionFile = old })
+
+	assert.False(t, IsCommunity())
+}
