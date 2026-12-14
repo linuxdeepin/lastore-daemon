@@ -1776,6 +1776,11 @@ func (m *UpdatePlatformManager) UpdateAllPlatformDataSync() error {
 }
 
 func (m *UpdatePlatformManager) PostProcessEventMessage(body ProcessEvent) {
+	// 社区版不需要上报任何信息到更新平台
+	if system.IsCommunity() {
+		return
+	}
+
 	if !m.config.IntranetUpdate {
 		return
 	}
@@ -1834,6 +1839,11 @@ func (m *UpdatePlatformManager) PostProcessEventMessage(body ProcessEvent) {
 
 // PostStatusMessage 将检查\下载\安装过程中所有异常状态和每个阶段成功的正常状态上报
 func (m *UpdatePlatformManager) PostStatusMessage(message StatusMessage, forceUpload bool) {
+	// 社区版不需要上报更新过程日志和结果日志到更新平台
+	if system.IsCommunity() {
+		return
+	}
+
 	if (m.config.PlatformDisabled & Cfg.DisabledProcess) != 0 {
 		return
 	}
@@ -1921,6 +1931,11 @@ func tarFiles(files []string, outFile string) error {
 
 // PostUpdateLogFiles 将更新日志上传
 func (m *UpdatePlatformManager) PostUpdateLogFiles(files []string) {
+	// 社区版不需要上传任何文件到更新平台
+	if system.IsCommunity() {
+		return
+	}
+
 	if (m.config.PlatformDisabled & Cfg.DisabledProcess) != 0 {
 		return
 	}

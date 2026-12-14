@@ -251,12 +251,8 @@ var licenseActiveCodeFn = func() (string, error) {
 }
 
 func IsAuthorized() bool {
-	edition, err := GetEditionName()
-	if err != nil {
-		return false
-	}
 	// 社区版不需要鉴权
-	if edition == "Community" {
+	if IsCommunity() {
 		return true
 	}
 	state, err := licenseAuthorizationStateFn()
@@ -328,6 +324,15 @@ func getEditionNameFromFile(path string) (string, error) {
 		return "", err
 	}
 	return editionName, nil
+}
+
+// IsCommunity 返回当前系统是否为社区版。
+func IsCommunity() bool {
+	edition, err := GetEditionName()
+	if err != nil {
+		return false
+	}
+	return edition == "Community"
 }
 
 // 单位是K
