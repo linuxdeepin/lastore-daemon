@@ -431,7 +431,16 @@ func (p *APTSystem) Remove(jobId string, packages []string, environ map[string]s
 	WaitDpkgLockRelease()
 	err := CheckPkgSystemError(true, p.Indicator)
 	if err != nil {
-		return err
+		var e *system.JobError
+		ok := errors.As(err, &e)
+		if ok && e.ErrType == system.ErrorDpkgInterrupted {
+			if p.fixDpkgInterrupted() {
+				err = CheckPkgSystemError(true, p.Indicator)
+			}
+		}
+		if err != nil {
+			return err
+		}
 	}
 
 	c := newAPTCommand(p, jobId, system.RemoveJobType, p.Indicator, p.DeliveryIndicator, packages)
@@ -447,7 +456,16 @@ func (p *APTSystem) Install(jobId string, packages []string, environ map[string]
 	WaitDpkgLockRelease()
 	err := CheckPkgSystemError(true, p.Indicator)
 	if err != nil {
-		return err
+		var e *system.JobError
+		ok := errors.As(err, &e)
+		if ok && e.ErrType == system.ErrorDpkgInterrupted {
+			if p.fixDpkgInterrupted() {
+				err = CheckPkgSystemError(true, p.Indicator)
+			}
+		}
+		if err != nil {
+			return err
+		}
 	}
 	c := newAPTCommand(p, jobId, system.InstallJobType, p.Indicator, p.DeliveryIndicator, append(OptionToArgs(args), packages...))
 	environ["IMMUTABLE_DISABLE_REMOUNT"] = "false"
@@ -462,11 +480,20 @@ func (p *APTSystem) DistUpgrade(jobId string, packages []string, environ map[str
 	WaitDpkgLockRelease()
 	err := CheckPkgSystemError(true, p.Indicator)
 	if err != nil {
-		// 无需处理依赖错误,在获取可更新包时,使用dist-upgrade -d命令获取,就会报错了
+		// 自动修复 dpkg 中断错误，避免 job 失败后 retry 归零导致永久卡死
 		var e *system.JobError
 		ok := errors.As(err, &e)
-		if !ok || (ok && e.ErrType != system.ErrorDependenciesBroken) {
-			return err
+		if ok && e.ErrType == system.ErrorDpkgInterrupted {
+			if p.fixDpkgInterrupted() {
+				err = CheckPkgSystemError(true, p.Indicator)
+			}
+		}
+		if err != nil {
+			// 无需处理依赖错误,在获取可更新包时,使用dist-upgrade -d命令获取,就会报错了
+			ok = errors.As(err, &e)
+			if !ok || (ok && e.ErrType != system.ErrorDependenciesBroken) {
+				return err
+			}
 		}
 	}
 
@@ -542,6 +569,32 @@ func (p *APTSystem) AbortWithFailed(jobId string) error {
 		return c.AbortWithFailed()
 	}
 	return system.NotFoundError("abort " + jobId)
+}
+
+// fixDpkgInterrupted attempts to fix the "dpkg was interrupted" state by running
+// "dpkg --force-confold --configure -a", which is the same operation that
+// FixError performs for ErrorDpkgInterrupted.  Returns true on success.
+func (p *APTSystem) fixDpkgInterrupted() bool {
+	p.Indicator(system.JobProgressInfo{
+		OnlyLog:     true,
+		OriginalLog: "=== Auto fix dpkg interrupted: running dpkg --force-confold --configure -a ===",
+	})
+	cmd := exec.Command(DpkgBinPath, "--force-confold", "--configure", "-a")
+	cmd.Env = append(os.Environ(), "IMMUTABLE_DISABLE_REMOUNT=false")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		logger.Warningf("Failed to auto fix dpkg interrupted: %v, %s", err, string(out))
+		p.Indicator(system.JobProgressInfo{
+			OnlyLog:     true,
+			OriginalLog: fmt.Sprintf("=== Auto fix dpkg interrupted failed: %s ===", string(out)),
+		})
+		return false
+	}
+	p.Indicator(system.JobProgressInfo{
+		OnlyLog:     true,
+		OriginalLog: "=== Auto fix dpkg interrupted succeeded ===",
+	})
+	return true
 }
 
 func (p *APTSystem) FixError(jobId string, errType string, environ map[string]string, args map[string]string) error {

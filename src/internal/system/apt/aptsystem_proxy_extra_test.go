@@ -207,3 +207,62 @@ func TestAPTSystemUpdateSourceNoSpace(t *testing.T) {
 		t.Fatal("timed out waiting for update source to finish")
 	}
 }
+
+// TestAPTSystemDistUpgradeDpkgInterruptedAutoFix verifies that when
+// CheckPkgSystemError detects dpkgInterrupted, the DistUpgrade method
+// auto-fixes it via fixDpkgInterrupted and continues instead of failing.
+func TestAPTSystemDistUpgradeDpkgInterruptedAutoFix(t *testing.T) {
+	// Use a counter so apt-get fails on the first check call (dpkgInterrupted)
+	// and succeeds on subsequent calls (re-check + dist-upgrade).
+	counterFile := filepath.Join(t.TempDir(), "call_count")
+	prependFakeBin(t, "apt-get", `
+count=$(cat "$COUNT_FILE" 2>/dev/null || echo 0)
+count=$((count + 1))
+echo "$count" > "$COUNT_FILE"
+# First apt-get call: "apt-get check" → fail with dpkg was interrupted
+if [ "$count" -eq 1 ]; then
+  echo "dpkg was interrupted, you must manually run 'dpkg --configure -a' to correct the problem." >&2
+  exit 1
+fi
+# Subsequent calls (re-check, dist-upgrade): succeed
+exit 0
+`)
+	t.Setenv("COUNT_FILE", counterFile)
+
+	// Override DpkgBinPath to a fake dpkg that always succeeds.
+	oldDpkg := DpkgBinPath
+	DpkgBinPath = writeFakeBin(t, "dpkg")
+	t.Cleanup(func() { DpkgBinPath = oldDpkg })
+
+	// Also need deepin-immutable-ctl for the DistUpgrade command
+	oldImm := DeepinImmutableCtlPath
+	DeepinImmutableCtlPath = writeFakeBin(t, "deepin-immutable-ctl")
+	t.Cleanup(func() { DeepinImmutableCtlPath = oldImm })
+
+	p := &APTSystem{
+		CmdSet:    make(map[string]*system.Command),
+		Indicator: func(system.JobProgressInfo) {},
+	}
+	err := p.DistUpgrade("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{})
+	assert.NoError(t, err)
+}
+
+// TestAPTSystemDistUpgradeDpkgInterruptedFixFails verifies that when
+// fixDpkgInterrupted fails (dpkg --configure -a exits non-zero), the
+// DistUpgrade method still returns the original error.
+func TestAPTSystemDistUpgradeDpkgInterruptedFixFails(t *testing.T) {
+	// apt-get always fails with "dpkg was interrupted"
+	prependFakeBin(t, "apt-get", "echo 'dpkg was interrupted, you must manually run dpkg --configure -a' >&2\nexit 1\n")
+
+	// Override DpkgBinPath to a fake dpkg that always fails.
+	oldDpkg := DpkgBinPath
+	DpkgBinPath = writeScriptBin(t, "dpkg", "echo 'fix failed' >&2\nexit 1\n")
+	t.Cleanup(func() { DpkgBinPath = oldDpkg })
+
+	p := &APTSystem{
+		CmdSet:    make(map[string]*system.Command),
+		Indicator: func(system.JobProgressInfo) {},
+	}
+	err := p.DistUpgrade("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{})
+	assert.Error(t, err)
+}
