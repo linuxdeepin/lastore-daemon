@@ -39,7 +39,14 @@ func (i *immutableManager) osTreeCmd(args []string) (out string, err error) {
 		})
 		err = cmd.Run()
 		if err != nil {
-			return "", fmt.Errorf("%v", stderr.String())
+			detail := stderr.String()
+			if stdout.Len() > 0 {
+				detail = fmt.Sprintf("stdout: %s\nstderr: %s", stdout.String(), stderr.String())
+			}
+			if detail == "" {
+				detail = err.Error()
+			}
+			return stdout.String(), fmt.Errorf("%s", detail)
 		} else {
 			return stdout.String(), nil
 		}

@@ -31,7 +31,9 @@ func TestParseJobErrorInsufficientSpaceFetch(t *testing.T) {
 func TestParseJobErrorDpkgError(t *testing.T) {
 	err := parseJobError("E: Sub-process /usr/bin/dpkg returned an error code (1)", "some output")
 	assert.Equal(t, system.ErrorDpkgError, err.ErrType)
-	assert.Equal(t, "some output", err.ErrDetail)
+	// stderr is now included alongside stdout detail for better diagnostics
+	assert.Contains(t, err.ErrDetail, "some output")
+	assert.Contains(t, err.ErrDetail, "stderr:")
 }
 
 func TestParseJobErrorDpkgErrorWithDetail(t *testing.T) {

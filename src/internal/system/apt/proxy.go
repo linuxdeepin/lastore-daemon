@@ -200,9 +200,19 @@ func parsePkgSystemError(out, err []byte) error {
 	}
 	switch {
 	case bytes.Contains(err, []byte("dpkg was interrupted")):
+		detail := string(err)
+		// Include stdout from apt-get check which may contain package status info
+		if len(out) > 0 {
+			detail = fmt.Sprintf("%s\napt-get check stdout:\n%s", detail, string(out))
+		}
+		// Run dpkg --audit to list packages that need configuration
+		auditOut, auditErr := exec.Command(DpkgBinPath, "--audit").CombinedOutput()
+		if auditErr == nil && len(auditOut) > 0 {
+			detail = fmt.Sprintf("%s\ndpkg --audit output (packages needing configuration):\n%s", detail, string(auditOut))
+		}
 		return &system.JobError{
 			ErrType:   system.ErrorDpkgInterrupted,
-			ErrDetail: string(err),
+			ErrDetail: detail,
 		}
 
 	case bytes.Contains(err, []byte("Unmet dependencies")), bytes.Contains(err, []byte("generated breaks")):
@@ -321,7 +331,19 @@ func safeStart(c *system.Command) error {
 		// cmd run ok
 		// check rm deepin-desktop-environment-core?
 		if bytes.Contains(stdout.Bytes(), []byte("Remv deepin-desktop-environment-core ")) {
-			c.IndicateFailed("removeDDE", "", true)
+			// Include simulate output showing which packages would be removed
+			var removeDetail strings.Builder
+			removeDetail.WriteString("simulate install output shows packages being removed:\n")
+			for _, line := range strings.Split(stdout.String(), "\n") {
+				trimmed := strings.TrimSpace(line)
+				if strings.HasPrefix(trimmed, "Remv ") || strings.HasPrefix(trimmed, "Del ") {
+					removeDetail.WriteString(trimmed + "\n")
+				}
+			}
+			if removeDetail.Len() <= len("simulate install output shows packages being removed:\n") {
+				removeDetail.WriteString(stdout.String())
+			}
+			c.IndicateFailed("removeDDE", removeDetail.String(), true)
 			return
 		}
 
