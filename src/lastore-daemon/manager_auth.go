@@ -5,6 +5,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/user"
@@ -12,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 	"github.com/linuxdeepin/go-lib/keyfile"
@@ -42,7 +44,36 @@ var (
 		}
 		return uint32(uid), nil
 	}
+	// allowCallerBusLookupTimeout 限制启动校验 allow-caller 时对 system bus
+	// 的同步查询总耗时，避免 bus 无响应时卡死 daemon 启动。
+	allowCallerBusLookupTimeout = 3 * time.Second
+	errAllowCallerBusTimeout    = errors.New("system bus lookup timed out")
 )
+
+// lookupBusString 在 timeout 内等待 fn 返回，超时返回错误；fn 阻塞时的
+// goroutine 会在调用真正返回后退出，结果通过带缓冲 channel 丢弃，不会泄漏阻塞。
+func lookupBusString(timeout time.Duration, fn func() (string, error)) (string, error) {
+	if timeout <= 0 {
+		return "", errAllowCallerBusTimeout
+	}
+	type result struct {
+		value string
+		err   error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		value, err := fn()
+		ch <- result{value: value, err: err}
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case res := <-ch:
+		return res.value, res.err
+	case <-timer.C:
+		return "", fmt.Errorf("%w after %s", errAllowCallerBusTimeout, timeout)
+	}
+}
 
 type allowCallerState struct {
 	BusID   string
@@ -157,9 +188,8 @@ func (m *Manager) persistAllowCallerState(callers strv.Strv) error {
 
 func (m *Manager) loadAllowCaller() {
 	allowCallerStateMu.Lock()
-	defer allowCallerStateMu.Unlock()
-
 	state, err := readAllowCallerState(allowCallerStateFile)
+	allowCallerStateMu.Unlock()
 	if err != nil {
 		logger.Warning(err)
 		return
@@ -168,7 +198,7 @@ func (m *Manager) loadAllowCaller() {
 		return
 	}
 
-	currentBusID, err := m.getSystemBusID()
+	currentBusID, err := lookupBusString(allowCallerBusLookupTimeout, m.getSystemBusID)
 	if err != nil {
 		logger.Warning(err)
 		return
@@ -176,10 +206,12 @@ func (m *Manager) loadAllowCaller() {
 
 	// unique name 只在当前 system bus 生命周期内有效，bus 变了就整体丢弃。
 	if state.BusID != currentBusID {
+		allowCallerStateMu.Lock()
 		m.PropsMu.Lock()
 		m.allowCallServiceList = nil
 		m.PropsMu.Unlock()
 		err = os.Remove(allowCallerStateFile)
+		allowCallerStateMu.Unlock()
 		if err != nil && !os.IsNotExist(err) {
 			logger.Warning(err)
 		}
@@ -187,16 +219,44 @@ func (m *Manager) loadAllowCaller() {
 	}
 
 	// 运行时文件里可能残留已断开的连接，启动时按当前 owner 重新过滤一次。
+	// 查询期间不持 allowCallerStateMu，避免 system bus 慢/无响应阻塞
+	// removeAllowCaller 等 allow-caller 状态更新。
 	validCallers := make(strv.Strv, 0, len(state.Callers))
+	deadline := time.Now().Add(allowCallerBusLookupTimeout)
 	for _, name := range state.Callers {
 		if !isAllowCallerUniqueName(name) {
 			continue
 		}
-		owner, err := m.sysDBusDaemon.GetNameOwner(dbus.Flags(0), name)
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			logger.Warning("system bus lookup timed out during allow caller validation")
+			break
+		}
+		callerName := name
+		owner, err := lookupBusString(remaining, func() (string, error) {
+			return m.sysDBusDaemon.GetNameOwner(dbus.Flags(0), callerName)
+		})
 		if err != nil {
+			if errors.Is(err, errAllowCallerBusTimeout) {
+				logger.Warning(err)
+				break
+			}
 			continue
 		}
-		if owner == name {
+		if owner == callerName {
+			validCallers = append(validCallers, callerName)
+		}
+	}
+
+	allowCallerStateMu.Lock()
+	defer allowCallerStateMu.Unlock()
+
+	// 应用前合并查询期间并发注册的新调用方，避免覆盖它们。
+	m.PropsMu.RLock()
+	currentCallers := append(strv.Strv(nil), m.allowCallServiceList...)
+	m.PropsMu.RUnlock()
+	for _, name := range currentCallers {
+		if !validCallers.Contains(name) {
 			validCallers = append(validCallers, name)
 		}
 	}

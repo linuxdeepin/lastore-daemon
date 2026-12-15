@@ -11,12 +11,14 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 	ofdbus "github.com/linuxdeepin/go-dbus-factory/system/org.freedesktop.dbus"
 	"github.com/linuxdeepin/go-lib/keyfile"
 	"github.com/linuxdeepin/go-lib/strv"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -395,4 +397,111 @@ func TestConcurrentSetAllowCallerPersistsAllEntries(t *testing.T) {
 	memCallers := append(strv.Strv(nil), m.allowCallServiceList...)
 	m.PropsMu.RUnlock()
 	assert.ElementsMatch(t, names, []string(memCallers))
+}
+
+func TestLoadAllowCallerReleasesStateLockDuringLookup(t *testing.T) {
+	oldPath := allowCallerStateFile
+	oldTimeout := allowCallerBusLookupTimeout
+	allowCallerStateFile = filepath.Join(t.TempDir(), "allow-callers.ini")
+	allowCallerBusLookupTimeout = 5 * time.Second
+	defer func() {
+		allowCallerStateFile = oldPath
+		allowCallerBusLookupTimeout = oldTimeout
+	}()
+
+	kf := keyfile.NewKeyFile()
+	kf.SetString(allowCallerStateSection, allowCallerBusIDKey, "bus-id-1")
+	kf.SetStringList(allowCallerStateSection, callerKey, []string{":1.8"})
+	require.NoError(t, kf.SaveToFile(allowCallerStateFile))
+
+	started := make(chan struct{})
+	release := make(chan struct{})
+	sysBus := &ofdbus.MockDBus{}
+	sysBus.MockInterfaceDbusIfc.On("GetId", dbus.Flags(0)).Return("bus-id-1", nil)
+	sysBus.MockInterfaceDbusIfc.On("GetNameOwner", dbus.Flags(0), ":1.8").
+		Run(func(mock.Arguments) {
+			close(started)
+			<-release
+		}).Return(":1.8", nil)
+	sysBus.MockInterfaceDbusIfc.On("GetNameOwner", dbus.Flags(0), ":1.9").Return(":1.9", nil)
+
+	m := &Manager{sysDBusDaemon: sysBus}
+	loaded := make(chan struct{})
+	go func() {
+		m.loadAllowCaller()
+		close(loaded)
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		close(release)
+		t.Fatal("GetNameOwner lookup did not start")
+	}
+
+	// 查询阻塞期间 allowCallerStateMu 必须可用，addAllowCaller 不能被卡住。
+	added := make(chan error, 1)
+	go func() {
+		added <- m.addAllowCaller(":1.9")
+	}()
+	timedOut := false
+	select {
+	case err := <-added:
+		assert.NoError(t, err)
+	case <-time.After(time.Second):
+		timedOut = true
+	}
+
+	close(release)
+	select {
+	case <-loaded:
+	case <-time.After(time.Second):
+		t.Fatal("loadAllowCaller did not return after lookup finished")
+	}
+	if timedOut {
+		<-added
+		t.Fatal("addAllowCaller blocked while loadAllowCaller lookup was in progress")
+	}
+
+	m.PropsMu.RLock()
+	got := append(strv.Strv(nil), m.allowCallServiceList...)
+	m.PropsMu.RUnlock()
+	assert.ElementsMatch(t, []string{":1.8", ":1.9"}, []string(got))
+
+	kf = keyfile.NewKeyFile()
+	require.NoError(t, kf.LoadFromFile(allowCallerStateFile))
+	callers, err := kf.GetStringList(allowCallerStateSection, callerKey)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{":1.8", ":1.9"}, callers)
+}
+
+func TestLoadAllowCallerBusLookupTimesOut(t *testing.T) {
+	oldPath := allowCallerStateFile
+	oldTimeout := allowCallerBusLookupTimeout
+	allowCallerStateFile = filepath.Join(t.TempDir(), "allow-callers.ini")
+	allowCallerBusLookupTimeout = 50 * time.Millisecond
+	defer func() {
+		allowCallerStateFile = oldPath
+		allowCallerBusLookupTimeout = oldTimeout
+	}()
+
+	kf := keyfile.NewKeyFile()
+	kf.SetString(allowCallerStateSection, allowCallerBusIDKey, "bus-id-1")
+	kf.SetStringList(allowCallerStateSection, callerKey, []string{":1.8"})
+	require.NoError(t, kf.SaveToFile(allowCallerStateFile))
+
+	block := make(chan struct{})
+	defer close(block)
+	sysBus := &ofdbus.MockDBus{}
+	sysBus.MockInterfaceDbusIfc.On("GetId", dbus.Flags(0)).Return("bus-id-1", nil)
+	sysBus.MockInterfaceDbusIfc.On("GetNameOwner", dbus.Flags(0), ":1.8").
+		Run(func(mock.Arguments) {
+			<-block
+		}).Return(":1.8", nil)
+
+	m := &Manager{sysDBusDaemon: sysBus}
+	start := time.Now()
+	m.loadAllowCaller()
+	assert.Less(t, time.Since(start), time.Second)
+	assert.Empty(t, m.allowCallServiceList)
 }
