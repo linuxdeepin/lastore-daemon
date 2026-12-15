@@ -761,8 +761,9 @@ func (m *Manager) GetUpdateDetails(sender dbus.Sender, fd dbus.UnixFD, realTime 
 }
 
 func (m *Manager) SetAllowCaller(uniqueName string) *dbus.Error {
-	m.allowCallerOpMu.RLock()
-	defer m.allowCallerOpMu.RUnlock()
+	if gate := m.allowCallerGate; gate != nil {
+		defer gate.setAllowCallerDone()
+	}
 	m.service.DelayAutoQuit()
 
 	logger.Infof("try to add allow caller unique name: %q", uniqueName)

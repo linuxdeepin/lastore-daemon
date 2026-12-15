@@ -6,7 +6,6 @@ package main
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -355,38 +354,78 @@ func TestRemoveAllowCaller_NotPresent(t *testing.T) {
 
 // 并发 SetAllowCaller 时，状态修改、快照和落盘必须在同一把锁内完成，
 // 否则较早的旧快照后写会覆盖刚加入的调用方。
+// 通过 allowCallerSnapshotHook 强制制造“先拍快照的请求后落盘”的交错：
+// 如果状态锁没有覆盖快照与落盘，后一个请求会在第一个请求仍停在 hook 时
+// 到达内存快照并先完成持久化，第一个请求随后落盘旧快照就会把它覆盖掉。
 func TestConcurrentSetAllowCallerPersistsAllEntries(t *testing.T) {
 	oldPath := allowCallerStateFile
+	oldHook := allowCallerSnapshotHook
 	allowCallerStateFile = filepath.Join(t.TempDir(), "allow-callers.ini")
 	defer func() {
 		allowCallerStateFile = oldPath
+		allowCallerSnapshotHook = oldHook
 	}()
 
 	sysBus := &ofdbus.MockDBus{}
 	sysBus.MockInterfaceDbusIfc.On("GetId", dbus.Flags(0)).Return("bus-id-1", nil)
+	sysBus.MockInterfaceDbusIfc.On("GetNameOwner", dbus.Flags(0), ":1.100").Return(":1.100", nil)
+	sysBus.MockInterfaceDbusIfc.On("GetNameOwner", dbus.Flags(0), ":1.101").Return(":1.101", nil)
 
-	const n = 32
-	names := make([]string, n)
-	for i := range names {
-		names[i] = fmt.Sprintf(":1.%d", i+100)
-		sysBus.MockInterfaceDbusIfc.On("GetNameOwner", dbus.Flags(0), names[i]).Return(names[i], nil)
+	firstAtHook := make(chan struct{})
+	secondAtHook := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var hookMu sync.Mutex
+	hookCount := 0
+	allowCallerSnapshotHook = func() {
+		hookMu.Lock()
+		n := hookCount
+		hookCount++
+		hookMu.Unlock()
+		switch n {
+		case 0:
+			close(firstAtHook)
+			<-releaseFirst
+		case 1:
+			close(secondAtHook)
+		}
 	}
 
 	m := &Manager{
 		service:       newTestService(),
 		sysDBusDaemon: sysBus,
 	}
-
-	var wg sync.WaitGroup
-	for _, name := range names {
-		wg.Add(1)
-		go func(name string) {
-			defer wg.Done()
-			assert.Nil(t, m.SetAllowCaller(name))
-		}(name)
+	firstDone := make(chan *dbus.Error, 1)
+	first := func() {
+		firstDone <- m.SetAllowCaller(":1.100")
 	}
-	wg.Wait()
+	go first()
+	select {
+	case <-firstAtHook:
+	case <-time.After(time.Second):
+		close(releaseFirst)
+		t.Fatal("first SetAllowCaller did not reach snapshot hook")
+	}
 
+	secondDone := make(chan *dbus.Error, 1)
+	go func() {
+		secondDone <- m.SetAllowCaller(":1.101")
+	}()
+
+	select {
+	case <-secondAtHook:
+		// 回归路径：第二个请求在第一个请求持锁/未落盘时到达快照。
+		// 让第二个请求先完成持久化，再放行第一个请求，模拟旧快照最后写入。
+		assert.Nil(t, <-secondDone)
+		close(releaseFirst)
+		assert.Nil(t, <-firstDone)
+	case <-time.After(200 * time.Millisecond):
+		// 正确路径：第一个请求持有 allowCallerStateMu，第二个请求被串行化。
+		close(releaseFirst)
+		assert.Nil(t, <-firstDone)
+		assert.Nil(t, <-secondDone)
+	}
+
+	names := []string{":1.100", ":1.101"}
 	kf := keyfile.NewKeyFile()
 	require.NoError(t, kf.LoadFromFile(allowCallerStateFile))
 	callers, err := kf.GetStringList(allowCallerStateSection, callerKey)

@@ -82,6 +82,9 @@ type allowCallerState struct {
 
 var allowCallerStateMu sync.Mutex
 
+// allowCallerSnapshotHook 是测试注入点：在内存状态更新后、落盘前调用。
+var allowCallerSnapshotHook = func() {}
+
 func isAllowCallerUniqueName(name string) bool {
 	return strings.HasPrefix(name, ":")
 }
@@ -299,6 +302,8 @@ func (m *Manager) addAllowCaller(uniqueName string) error {
 	snapshot := append(strv.Strv(nil), m.allowCallServiceList...)
 	m.PropsMu.Unlock()
 
+	allowCallerSnapshotHook()
+
 	err = m.persistAllowCallerStateLocked(snapshot)
 	if err != nil {
 		m.PropsMu.Lock()
@@ -310,8 +315,14 @@ func (m *Manager) addAllowCaller(uniqueName string) error {
 }
 
 func (m *Manager) removeAllowCaller(uniqueName string) {
-	m.allowCallerOpMu.RLock()
-	defer m.allowCallerOpMu.RUnlock()
+	if gate := m.allowCallerGate; gate != nil {
+		if !gate.beginRemoveCaller() {
+			// 正在退出时不再处理新的注销；残留 unique name 会在下次启动
+			// 按当前 owner 重新过滤。
+			return
+		}
+		defer gate.endRemoveCaller()
+	}
 
 	allowCallerStateMu.Lock()
 	defer allowCallerStateMu.Unlock()

@@ -24,15 +24,6 @@ import (
 var lastoreJobCacheJson = filepath.Join(utils.RuntimeDirPath, "lastoreJobCache.json")
 
 func (m *Manager) canAutoQuit() bool {
-	// allow-caller 注册/注销正在落盘时不能退出，否则进程会在持久化完成前
-	// 被 Quit 终止，导致前端白名单丢失。这里用 TryLock 探测是否有在途操作：
-	// 获取成功时瞬时释放，实际的退出等待由 waitAllowCallerOps 完成。
-	if !m.allowCallerOpMu.TryLock() {
-		logger.Info("allow caller operation in progress")
-		return false
-	}
-	m.allowCallerOpMu.Unlock()
-
 	m.PropsMu.RLock()
 	jobList := m.jobList
 	m.PropsMu.RUnlock()
@@ -49,7 +40,20 @@ func (m *Manager) canAutoQuit() bool {
 	logger.Info("haveActiveJob", haveActiveJob)
 	logger.Info("inhibitAutoQuitCount", inhibitAutoQuitCount)
 	logger.Info("upgrade status:", m.config.UpgradeStatus.Status)
-	return !haveActiveJob && inhibitAutoQuitCount == 0 && m.config.UpgradeStatus.Status != system.UpgradeRunning
+	if haveActiveJob || inhibitAutoQuitCount != 0 || m.config.UpgradeStatus.Status == system.UpgradeRunning {
+		return false
+	}
+
+	// 在其他空闲条件满足后，以原子方式检查 allow-caller 在途状态并提交退出；
+	// 提交成功后 D-Bus 读循环拦截器会阻断新的 SetAllowCaller 请求，不会出现
+	// “检查成功后、退出提交前又进入请求”的窗口。
+	if gate := m.allowCallerGate; gate != nil {
+		if !gate.commitShutdown() {
+			logger.Info("allow caller operation in progress")
+			return false
+		}
+	}
+	return true
 }
 
 type JobContent struct {
@@ -184,10 +188,15 @@ func (m *Manager) loadLastoreCache() {
 	m.loadAllowCaller()
 }
 
-// waitAllowCallerOps 在自动退出/正常退出前持写锁，等待在途的 allow-caller
-// 注册/注销完成并阻止新的操作继续进入；调用后进程即将退出，不再释放该锁。
-func (m *Manager) waitAllowCallerOps() {
-	m.allowCallerOpMu.Lock()
+// shutdownAllowCallerOps 在自动退出/正常退出前停止分发新的 SetAllowCaller
+// 请求，并等待已经被拦截分发的请求以及 removeAllowCaller 完成落盘。
+func (m *Manager) shutdownAllowCallerOps() {
+	gate := m.allowCallerGate
+	if gate == nil {
+		return
+	}
+	gate.stopDispatching()
+	gate.waitDrained()
 }
 
 func (m *Manager) saveLastoreCache() {

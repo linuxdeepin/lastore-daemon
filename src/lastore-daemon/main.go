@@ -49,11 +49,13 @@ var logger = log.NewLogger("lastore/lastore-daemon")
 func main() {
 	_ = os.Setenv("IMMUTABLE_DISABLE_REMOUNT", "true")
 	flag.Parse()
-	service, err := dbusutil.NewSystemService()
+	allowCallerGate := newAllowCallerDispatchGate()
+	conn, err := dbus.ConnectSystemBus(dbus.WithIncomingInterceptor(allowCallerGate.intercept))
 	if err != nil {
 		logger.Error(err.Error())
 		return
 	}
+	service := dbusutil.NewService(conn)
 
 	logger.Info("Starting lastore-daemon")
 
@@ -96,6 +98,7 @@ func main() {
 	system.SetSystemUpdate(config.PlatformUpdate) // 设置是否通过平台更新
 	// 安装/卸载接口不再追加可执行路径白名单，改由 allow-caller、特殊 uid 和 polkit 共同鉴权。
 	manager := NewManager(service, aptImpl, config)
+	manager.allowCallerGate = allowCallerGate
 	updater := NewUpdater(service, manager, config)
 
 	manager.updater = updater
@@ -183,7 +186,7 @@ func main() {
 	}
 	service.SetAutoQuitHandler(autoQuitTime, manager.canAutoQuit)
 	service.Wait()
-	manager.waitAllowCallerOps()
+	manager.shutdownAllowCallerOps()
 	manager.saveLastoreCache()
 }
 
