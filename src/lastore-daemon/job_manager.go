@@ -116,6 +116,8 @@ func (jm *JobManager) CreateJob(jobName, jobType string, packages []string, envi
 		if !ok {
 			return false, nil, fmt.Errorf("invalid arg %+v", jobArgc)
 		}
+		// 额外包只在系统更新仓库可见,prepare 按仓库拆分后只挂到系统更新 job 上
+		extraPackages, _ := jobArgc["ExtraPackages"].([]string)
 		var allDownloadSize float64
 		var holderSize float64
 		for _, typ := range system.AllInstallUpdateType() {
@@ -146,6 +148,9 @@ func (jm *JobManager) CreateJob(jobName, jobType string, packages []string, envi
 				partJob.option["Acquire::delivery::LogLevel"] = "1"
 
 				partJob.updateTyp = typ
+				if typ == system.SystemUpdate {
+					partJob.extraPackages = extraPackages
+				}
 				if len(jobList) >= 1 {
 					jobList[len(jobList)-1].next = partJob
 				}
@@ -185,6 +190,9 @@ func (jm *JobManager) CreateJob(jobName, jobType string, packages []string, envi
 		if !ok {
 			return false, nil, fmt.Errorf("invalid arg %+v", jobArgc)
 		}
+		// 额外包只存在于系统更新仓库,按 job 的有效源集合决定是否挂载:
+		// 第三方 job 的源只有 UnknownUpdate,即使原始 mode 含 SystemUpdate 也不能带。
+		extraPackages, _ := jobArgc["ExtraPackages"].([]string)
 
 		var includeUnknown bool
 		if mode&system.UnknownUpdate != 0 && mode != system.UnknownUpdate {
@@ -196,9 +204,17 @@ func (jm *JobManager) CreateJob(jobName, jobType string, packages []string, envi
 			commonJob := NewJob(jm.service, genJobId(jobType), jobName, packages, system.DistUpgradeJobType, LockQueue, environ)
 			commonJob._InitProgressRange(0, 0.70)
 			commonJob.updateTyp = mode
+			if mode&system.SystemUpdate != 0 {
+				commonJob.extraPackages = extraPackages
+			}
 			commonJob.retry = 0
-			// 第三方job
-			thirdJob := NewJob(jm.service, genJobId(jobType), jobName, packages, system.DistUpgradeJobType, LockQueue, environ)
+			// 第三方job:源只剩 UnknownUpdate 仓库,不能带上只存在于系统更新仓库的额外包,
+			// 调用方通过 UnknownPackages 指定该 job 的包列表,未指定时沿用原有行为。
+			thirdPackages := packages
+			if p, ok := jobArgc["UnknownPackages"].([]string); ok {
+				thirdPackages = p
+			}
+			thirdJob := NewJob(jm.service, genJobId(jobType), jobName, thirdPackages, system.DistUpgradeJobType, LockQueue, environ)
 			thirdJob._InitProgressRange(0.71, 0.99)
 			thirdPath := system.GetCategorySourceMap()[system.UnknownUpdate]
 			if utils.IsDir(thirdPath) {
@@ -222,6 +238,9 @@ func (jm *JobManager) CreateJob(jobName, jobType string, packages []string, envi
 		} else {
 			job = NewJob(jm.service, genJobId(jobType), jobName, packages, system.DistUpgradeJobType, LockQueue, environ)
 			job.updateTyp = mode
+			if mode&system.SystemUpdate != 0 {
+				job.extraPackages = extraPackages
+			}
 			job._InitProgressRange(0, 0.99)
 		}
 

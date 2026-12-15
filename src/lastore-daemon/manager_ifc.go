@@ -188,7 +188,7 @@ func (m *Manager) PackagesSize(sender dbus.Sender, packages []string) (int64, *d
 	mode := m.UpdateMode
 	m.PropsMu.RUnlock()
 	if packages == nil || len(packages) == 0 { // 如果传的参数为空,则根据updateMode获取所有需要下载包的大小
-		_, allPackageSize, err = system.QuerySourceDownloadSize(mode, nil)
+		_, allPackageSize, err = system.QuerySourceDownloadSize(mode, m.systemUpdateQueryPackages(mode))
 		if err != nil {
 			logger.Warning(err)
 		}
@@ -215,7 +215,7 @@ func (m *Manager) PackagesDownloadSize(sender dbus.Sender, packages []string) (i
 	mode := m.UpdateMode
 	m.PropsMu.RUnlock()
 	if packages == nil || len(packages) == 0 { // 如果传的参数为空,则根据updateMode获取所有需要下载包的大小
-		size, _, err = system.QuerySourceDownloadSize(mode, nil)
+		size, _, err = system.QuerySourceDownloadSize(mode, m.systemUpdateQueryPackages(mode))
 		if err != nil {
 			logger.Warning(err)
 		}
@@ -538,11 +538,7 @@ func (m *Manager) QueryAllSizeWithSource(sender dbus.Sender, mode system.UpdateT
 			sourcePathList = append(sourcePathList, sourcePath)
 		}
 	}
-	var pkgList []string
-	if mode&system.SystemUpdate != 0 {
-		pkgList = m.coreList
-	}
-	_, allSize, err := system.QuerySourceDownloadSize(mode, pkgList)
+	_, allSize, err := system.QuerySourceDownloadSize(mode, m.systemUpdateQueryPackages(mode))
 	if err != nil || allSize == system.SizeUnknown {
 		logger.Warningf("failed to get %v source size:%v", strings.Join(sourcePathList, " and "), err)
 	} else {

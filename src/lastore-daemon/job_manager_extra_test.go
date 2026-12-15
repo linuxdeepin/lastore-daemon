@@ -134,15 +134,43 @@ func TestJobManagerCreateJobDuplicateFailed(t *testing.T) {
 func TestJobManagerCreateJobPrepareDistUpgrade(t *testing.T) {
 	jm := newTestJobManager()
 	argc := map[string]interface{}{
-		"UpdateMode":   system.SystemUpdate,
-		"DownloadSize": map[string]float64{"system_upgrade": 100.0},
-		"PackageMap":   map[string][]string{"system_upgrade": {"pkg1"}},
+		"UpdateMode":    system.SystemUpdate,
+		"DownloadSize":  map[string]float64{"system_upgrade": 100.0},
+		"PackageMap":    map[string][]string{"system_upgrade": {"pkg1"}},
+		"ExtraPackages": []string{"extra-a"},
 	}
 	ok, job, err := jm.CreateJob("", system.PrepareDistUpgradeJobType, nil, nil, argc)
 	assert.NoError(t, err)
 	assert.False(t, ok)
 	require.NotNil(t, job)
 	assert.Equal(t, system.PrepareDistUpgradeJobType, job.Type)
+	// 剩余仓库的下载 job 按仓库拆分,只有系统更新 job 带额外包
+	assert.Equal(t, []string{"extra-a"}, job.extraPackages)
+}
+
+func TestJobManagerCreateJobPrepareDistUpgradeExtraPackagesBySource(t *testing.T) {
+	jm := newTestJobManager()
+	argc := map[string]interface{}{
+		"UpdateMode": system.SystemUpdate | system.SecurityUpdate,
+		"DownloadSize": map[string]float64{
+			"system_upgrade":   100.0,
+			"security_upgrade": 100.0,
+		},
+		"PackageMap": map[string][]string{
+			"system_upgrade":   {"pkg1"},
+			"security_upgrade": {"pkg2"},
+		},
+		"ExtraPackages": []string{"extra-a"},
+	}
+	ok, job, err := jm.CreateJob("", system.PrepareDistUpgradeJobType, nil, nil, argc)
+	assert.NoError(t, err)
+	assert.False(t, ok)
+	require.NotNil(t, job)
+	require.NotNil(t, job.next)
+	assert.Equal(t, system.SystemUpdate.JobType(), job.updateTyp.JobType())
+	assert.Equal(t, []string{"extra-a"}, job.extraPackages)
+	assert.Equal(t, system.SecurityUpdate.JobType(), job.next.updateTyp.JobType())
+	assert.Empty(t, job.next.extraPackages)
 }
 
 func TestJobManagerCreateJobPrepareDistUpgradeNoPackages(t *testing.T) {
@@ -169,6 +197,53 @@ func TestJobManagerCreateJobDistUpgradeWithUnknown(t *testing.T) {
 	assert.False(t, ok)
 	require.NotNil(t, job)
 	assert.NotNil(t, job.next)
+}
+
+func TestJobManagerCreateJobDistUpgradeUnknownPackagesOption(t *testing.T) {
+	jm := newTestJobManager()
+	argc := map[string]interface{}{
+		"UpdateMode":              system.SystemUpdate | system.UnknownUpdate,
+		"SupportDpkgScriptIgnore": true,
+		// 限制到 UnknownUpdate 仓库的第三方 job 不能带系统更新仓库的额外包
+		"UnknownPackages": []string{"core-a"},
+		"ExtraPackages":   []string{"extra-a"},
+	}
+	ok, job, err := jm.CreateJob("", system.DistUpgradeJobType, []string{"core-a", "extra-a"}, nil, argc)
+	assert.NoError(t, err)
+	assert.False(t, ok)
+	require.NotNil(t, job)
+	require.NotNil(t, job.next)
+	assert.Equal(t, []string{"core-a", "extra-a"}, job.Packages)
+	assert.Equal(t, []string{"core-a"}, job.next.Packages)
+	// 额外包只挂到源集合包含系统更新的 job 上
+	assert.Equal(t, []string{"extra-a"}, job.extraPackages)
+	assert.Empty(t, job.next.extraPackages)
+}
+
+func TestJobManagerCreateJobDistUpgradeExtraPackagesByMode(t *testing.T) {
+	tests := []struct {
+		name string
+		mode system.UpdateType
+		want []string
+	}{
+		{"system update carries extras", system.SystemUpdate, []string{"extra-a"}},
+		{"security update drops extras", system.SecurityUpdate, nil},
+		{"unknown update drops extras", system.UnknownUpdate, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			jm := newTestJobManager()
+			argc := map[string]interface{}{
+				"UpdateMode":              tt.mode,
+				"SupportDpkgScriptIgnore": true,
+				"ExtraPackages":           []string{"extra-a"},
+			}
+			_, job, err := jm.CreateJob("", system.DistUpgradeJobType, []string{"core-a"}, nil, argc)
+			require.NoError(t, err)
+			require.NotNil(t, job)
+			assert.Equal(t, tt.want, job.extraPackages)
+		})
+	}
 }
 
 func TestJobManagerCreateJobDistUpgradeInvalidMode(t *testing.T) {

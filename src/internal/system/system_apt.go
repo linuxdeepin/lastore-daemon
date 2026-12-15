@@ -293,7 +293,9 @@ func queryPackageInstallable(bin, confPath, pkgId string) bool {
 	return true
 }
 
-func QuerySourceAddSize(updateType UpdateType) (float64, error) {
+// QuerySourceAddSize 获取指定仓库升级后增加的磁盘占用。
+// packages 为需要显式指定的额外包,不传则只统计依赖关系内自动生成的包。
+func QuerySourceAddSize(updateType UpdateType, packages ...string) (float64, error) {
 	startTime := time.Now()
 	addSize := new(float64)
 	err := CustomSourceWrapper(updateType, func(path string, unref func()) error {
@@ -306,15 +308,15 @@ func QuerySourceAddSize(updateType UpdateType) (float64, error) {
 		if utils2.IsDir(path) {
 			// #nosec G204
 			cmd = exec.Command(aptGetBinPath,
-				[]string{"dist-upgrade", "-d", "-o", "Debug::NoLocking=1", "-c", LastoreAptV2CommonConfPath, "--assume-no",
+				append([]string{"dist-upgrade", "-d", "-o", "Debug::NoLocking=1", "-c", LastoreAptV2CommonConfPath, "--assume-no",
 					"-o", fmt.Sprintf("%v=%v", "Dir::Etc::sourcelist", "/dev/null"),
-					"-o", fmt.Sprintf("%v=%v", "Dir::Etc::SourceParts", path)}...)
+					"-o", fmt.Sprintf("%v=%v", "Dir::Etc::SourceParts", path)}, packages...)...)
 		} else {
 			// #nosec G204
 			cmd = exec.Command(aptGetBinPath,
-				[]string{"dist-upgrade", "-d", "-o", "Debug::NoLocking=1", "-c", LastoreAptV2CommonConfPath, "--assume-no",
+				append([]string{"dist-upgrade", "-d", "-o", "Debug::NoLocking=1", "-c", LastoreAptV2CommonConfPath, "--assume-no",
 					"-o", fmt.Sprintf("%v=%v", "Dir::Etc::sourcelist", path),
-					"-o", fmt.Sprintf("%v=%v", "Dir::Etc::SourceParts", "/dev/null")}...)
+					"-o", fmt.Sprintf("%v=%v", "Dir::Etc::SourceParts", "/dev/null")}, packages...)...)
 		}
 
 		lines, err := utils.FilterExecOutput(cmd, time.Second*120, func(line string) bool {
@@ -476,9 +478,11 @@ func parseInstallAddSize(line string) (float64, error) {
 	return SizeUnknown, fmt.Errorf("%q invalid", line)
 }
 
-func CheckInstallAddSize(updateType UpdateType) bool {
+// CheckInstallAddSize 检查 /usr 是否有足够空间安装本次更新。
+// packages 为需要显式指定的额外包(不在依赖关系内,dist-upgrade 不会自动带上)。
+func CheckInstallAddSize(updateType UpdateType, packages ...string) bool {
 	isSatisfied := false
-	addSize, err := QuerySourceAddSize(updateType)
+	addSize, err := QuerySourceAddSize(updateType, packages...)
 	if err != nil {
 		logger.Warning(err)
 	}

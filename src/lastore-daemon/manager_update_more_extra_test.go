@@ -88,6 +88,20 @@ func TestRefreshUpdateInfosAsync(t *testing.T) {
 	newFullManager(t).refreshUpdateInfos(false)
 }
 
+// 守护进程空闲退出后,下载任务可能在服务导出后立即创建。启动时的额外包缓存必须
+// 在 refreshUpdateInfos 返回前加载完成,否则任务快照会拿到空列表。
+func TestRefreshUpdateInfosLoadsCachedExtraPackagesBeforeReturn(t *testing.T) {
+	saveTestGlobals(t)
+	baselinePkgsCachePath = filepath.Join(t.TempDir(), "baseline_packages.json")
+	require.NoError(t, os.WriteFile(baselinePkgsCachePath, []byte(`["pkg-a"]`), 0644))
+
+	m := newFullManager(t)
+	m.refreshUpdateInfos(false)
+
+	// 不等待 refreshUpdateInfos 启动的 goroutine,这里必须已经能拿到缓存
+	assert.Contains(t, m.distUpgradePackages(system.SystemUpdate), "pkg-a")
+}
+
 func TestUpdateUpdatablePropEmpty(t *testing.T) {
 	m := &Manager{updater: &Updater{service: newTestService(), config: newTestConfig(t)}}
 	m.updateUpdatableProp(map[string][]string{})
