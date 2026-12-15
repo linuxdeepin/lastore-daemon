@@ -819,7 +819,7 @@ func (m *Manager) preUpgradeCmdSuccessHook(job *Job, mode system.UpdateType, uui
 			logger.Warning("immutable-ctl admin deploy refresh failed:", err)
 			return &system.JobError{
 				ErrType:   system.ErrorImmutableRefreshFailed,
-				ErrDetail: err.Error(),
+				ErrDetail: fmt.Sprintf("immutable-ctl admin deploy --refresh failed: %v", err),
 			}
 		}
 	}
