@@ -761,13 +761,21 @@ func (m *Manager) GetUpdateDetails(sender dbus.Sender, fd dbus.UnixFD, realTime 
 }
 
 func (m *Manager) SetAllowCaller(uniqueName string) *dbus.Error {
+	m.allowCallerOpMu.RLock()
+	defer m.allowCallerOpMu.RUnlock()
+	m.service.DelayAutoQuit()
+
 	logger.Infof("try to add allow caller unique name: %q", uniqueName)
 	err := m.addAllowCaller(uniqueName)
-	logger.Infof("current allow caller list is :%+v", m.allowCallServiceList)
+	m.PropsMu.RLock()
+	list := make([]string, len(m.allowCallServiceList))
+	copy(list, m.allowCallServiceList)
+	m.PropsMu.RUnlock()
+	logger.Infof("current allow caller list is :%+v", list)
 	if err != nil {
 		logger.Warning(err)
 		return dbusutil.ToError(err)
 	}
-	logger.Infof("all allow sender is :%+v", m.allowCallServiceList)
+	logger.Infof("all allow sender is :%+v", list)
 	return nil
 }

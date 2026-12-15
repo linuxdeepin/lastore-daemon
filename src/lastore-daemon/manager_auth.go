@@ -16,6 +16,8 @@ import (
 	"github.com/godbus/dbus/v5"
 	"github.com/linuxdeepin/go-lib/keyfile"
 	"github.com/linuxdeepin/go-lib/strv"
+
+	"github.com/linuxdeepin/lastore-daemon/src/internal/utils"
 )
 
 const (
@@ -121,10 +123,7 @@ func readAllowCallerState(path string) (*allowCallerState, error) {
 	}, nil
 }
 
-func (m *Manager) persistAllowCallerState(callers strv.Strv) error {
-	allowCallerStateMu.Lock()
-	defer allowCallerStateMu.Unlock()
-
+func (m *Manager) persistAllowCallerStateLocked(callers strv.Strv) error {
 	callers = callers.FilterEmpty().Uniq()
 	if len(callers) == 0 {
 		err := os.Remove(allowCallerStateFile)
@@ -147,32 +146,36 @@ func (m *Manager) persistAllowCallerState(callers strv.Strv) error {
 	kf := keyfile.NewKeyFile()
 	kf.SetString(allowCallerStateSection, allowCallerBusIDKey, busID)
 	kf.SetStringList(allowCallerStateSection, callerKey, callers)
-	return kf.SaveToFile(allowCallerStateFile)
+	return utils.SaveKeyFileSecurely(allowCallerStateFile, kf, 0644)
+}
+
+func (m *Manager) persistAllowCallerState(callers strv.Strv) error {
+	allowCallerStateMu.Lock()
+	defer allowCallerStateMu.Unlock()
+	return m.persistAllowCallerStateLocked(callers)
 }
 
 func (m *Manager) loadAllowCaller() {
 	allowCallerStateMu.Lock()
+	defer allowCallerStateMu.Unlock()
+
 	state, err := readAllowCallerState(allowCallerStateFile)
 	if err != nil {
-		allowCallerStateMu.Unlock()
 		logger.Warning(err)
 		return
 	}
 	if state == nil {
-		allowCallerStateMu.Unlock()
 		return
 	}
 
 	currentBusID, err := m.getSystemBusID()
 	if err != nil {
-		allowCallerStateMu.Unlock()
 		logger.Warning(err)
 		return
 	}
 
 	// unique name 只在当前 system bus 生命周期内有效，bus 变了就整体丢弃。
 	if state.BusID != currentBusID {
-		allowCallerStateMu.Unlock()
 		m.PropsMu.Lock()
 		m.allowCallServiceList = nil
 		m.PropsMu.Unlock()
@@ -182,16 +185,13 @@ func (m *Manager) loadAllowCaller() {
 		}
 		return
 	}
-	// 拷贝出待验证列表后即释放 allowCallerStateMu，避免在 IPC 期间持有该锁。
-	callersToCheck := append(strv.Strv(nil), state.Callers...)
-	allowCallerStateMu.Unlock()
 
-	validCallers := make(strv.Strv, 0, len(callersToCheck))
-	for _, name := range callersToCheck {
+	// 运行时文件里可能残留已断开的连接，启动时按当前 owner 重新过滤一次。
+	validCallers := make(strv.Strv, 0, len(state.Callers))
+	for _, name := range state.Callers {
 		if !isAllowCallerUniqueName(name) {
 			continue
 		}
-		// 运行时文件里可能残留已断开的连接，启动时按当前 owner 重新过滤一次。
 		owner, err := m.sysDBusDaemon.GetNameOwner(dbus.Flags(0), name)
 		if err != nil {
 			continue
@@ -205,22 +205,8 @@ func (m *Manager) loadAllowCaller() {
 	m.allowCallServiceList = validCallers
 	m.PropsMu.Unlock()
 
-	if !validCallers.Equal(callersToCheck) {
-		allowCallerStateMu.Lock()
-		defer allowCallerStateMu.Unlock()
-
-		if len(validCallers) == 0 {
-			err = os.Remove(allowCallerStateFile)
-			if err != nil && !os.IsNotExist(err) {
-				logger.Warning(err)
-			}
-			return
-		}
-
-		kf := keyfile.NewKeyFile()
-		kf.SetString(allowCallerStateSection, allowCallerBusIDKey, currentBusID)
-		kf.SetStringList(allowCallerStateSection, callerKey, validCallers)
-		err = kf.SaveToFile(allowCallerStateFile)
+	if !validCallers.Equal(state.Callers) {
+		err = m.persistAllowCallerStateLocked(validCallers)
 		if err != nil {
 			logger.Warning(err)
 		}
@@ -243,6 +229,9 @@ func (m *Manager) addAllowCaller(uniqueName string) error {
 		return fmt.Errorf("%q is not owned by current dbus connection", uniqueName)
 	}
 
+	allowCallerStateMu.Lock()
+	defer allowCallerStateMu.Unlock()
+
 	m.PropsMu.Lock()
 	oldList := append(strv.Strv(nil), m.allowCallServiceList...)
 	newList, _ := m.allowCallServiceList.Add(uniqueName)
@@ -250,7 +239,7 @@ func (m *Manager) addAllowCaller(uniqueName string) error {
 	snapshot := append(strv.Strv(nil), m.allowCallServiceList...)
 	m.PropsMu.Unlock()
 
-	err = m.persistAllowCallerState(snapshot)
+	err = m.persistAllowCallerStateLocked(snapshot)
 	if err != nil {
 		m.PropsMu.Lock()
 		m.allowCallServiceList = oldList
@@ -261,6 +250,12 @@ func (m *Manager) addAllowCaller(uniqueName string) error {
 }
 
 func (m *Manager) removeAllowCaller(uniqueName string) {
+	m.allowCallerOpMu.RLock()
+	defer m.allowCallerOpMu.RUnlock()
+
+	allowCallerStateMu.Lock()
+	defer allowCallerStateMu.Unlock()
+
 	m.PropsMu.Lock()
 	newList, removed := m.allowCallServiceList.Delete(uniqueName)
 	if !removed {
@@ -271,7 +266,7 @@ func (m *Manager) removeAllowCaller(uniqueName string) {
 	snapshot := append(strv.Strv(nil), m.allowCallServiceList...)
 	m.PropsMu.Unlock()
 
-	err := m.persistAllowCallerState(snapshot)
+	err := m.persistAllowCallerStateLocked(snapshot)
 	if err != nil {
 		logger.Warning(err)
 	}

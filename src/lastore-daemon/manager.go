@@ -115,6 +115,9 @@ type Manager struct {
 
 	isAutoCheckTimerFirstRun bool
 	allowCallServiceList     strv.Strv
+	// allowCallerOpMu 保护 allow-caller 白名单操作与自动退出之间的衔接：
+	// SetAllowCaller/removeAllowCaller 持读锁，进程退出前持写锁等待在途操作完成。
+	allowCallerOpMu sync.RWMutex
 	// 特殊 uid 调用方直接放行，当前用于兼容 lightdm greeter 场景。
 	trustedCallerUIDs map[uint32]struct{}
 }

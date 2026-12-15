@@ -183,6 +183,7 @@ func main() {
 	}
 	service.SetAutoQuitHandler(autoQuitTime, manager.canAutoQuit)
 	service.Wait()
+	manager.waitAllowCallerOps()
 	manager.saveLastoreCache()
 }
 

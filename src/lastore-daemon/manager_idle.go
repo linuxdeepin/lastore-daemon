@@ -24,6 +24,15 @@ import (
 var lastoreJobCacheJson = filepath.Join(utils.RuntimeDirPath, "lastoreJobCache.json")
 
 func (m *Manager) canAutoQuit() bool {
+	// allow-caller 注册/注销正在落盘时不能退出，否则进程会在持久化完成前
+	// 被 Quit 终止，导致前端白名单丢失。这里用 TryLock 探测是否有在途操作：
+	// 获取成功时瞬时释放，实际的退出等待由 waitAllowCallerOps 完成。
+	if !m.allowCallerOpMu.TryLock() {
+		logger.Info("allow caller operation in progress")
+		return false
+	}
+	m.allowCallerOpMu.Unlock()
+
 	m.PropsMu.RLock()
 	jobList := m.jobList
 	m.PropsMu.RUnlock()
@@ -173,6 +182,12 @@ func (m *Manager) inhibitAutoQuitCountAdd() {
 func (m *Manager) loadLastoreCache() {
 	m.loadUpdateSourceOnce()
 	m.loadAllowCaller()
+}
+
+// waitAllowCallerOps 在自动退出/正常退出前持写锁，等待在途的 allow-caller
+// 注册/注销完成并阻止新的操作继续进入；调用后进程即将退出，不再释放该锁。
+func (m *Manager) waitAllowCallerOps() {
+	m.allowCallerOpMu.Lock()
 }
 
 func (m *Manager) saveLastoreCache() {

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/linuxdeepin/lastore-daemon/src/internal/config"
 	"github.com/linuxdeepin/lastore-daemon/src/internal/system"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -93,4 +94,35 @@ func TestHandleOSSignal(t *testing.T) {
 	_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
 	// Let the handler process the signal and call m.service.Quit().
 	time.Sleep(50 * time.Millisecond)
+}
+
+func TestCanAutoQuitFalseWhileAllowCallerOpActive(t *testing.T) {
+	m := &Manager{config: config.NewConfig("")}
+	m.allowCallerOpMu.RLock()
+	assert.False(t, m.canAutoQuit())
+	m.allowCallerOpMu.RUnlock()
+	assert.True(t, m.canAutoQuit())
+}
+
+func TestWaitAllowCallerOpsWaitsForActiveOp(t *testing.T) {
+	m := &Manager{}
+	m.allowCallerOpMu.RLock()
+	done := make(chan struct{})
+	go func() {
+		m.waitAllowCallerOps()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		t.Fatal("waitAllowCallerOps returned while allow-caller op was active")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	m.allowCallerOpMu.RUnlock()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("waitAllowCallerOps did not return after allow-caller op finished")
+	}
 }

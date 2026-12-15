@@ -6,8 +6,10 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"github.com/godbus/dbus/v5"
@@ -59,6 +61,7 @@ func TestSetAllowCallerPersistsRuntimeState(t *testing.T) {
 	sysBus.MockInterfaceDbusIfc.On("GetId", dbus.Flags(0)).Return("bus-id-1", nil)
 
 	m := &Manager{
+		service:       newTestService(),
 		sysDBusDaemon: sysBus,
 	}
 
@@ -91,6 +94,7 @@ func TestSetAllowCallerRejectsNameWithoutOwner(t *testing.T) {
 	sysBus.MockInterfaceDbusIfc.On("GetNameOwner", dbus.Flags(0), ":1.404").Return("", errors.New("name has no owner"))
 
 	m := &Manager{
+		service:       newTestService(),
 		sysDBusDaemon: sysBus,
 	}
 
@@ -345,4 +349,50 @@ func TestRemoveAllowCaller_NotPresent(t *testing.T) {
 	}
 	m.removeAllowCaller(":1.99")
 	assert.Equal(t, strv.Strv{":1.1"}, m.allowCallServiceList)
+}
+
+// 并发 SetAllowCaller 时，状态修改、快照和落盘必须在同一把锁内完成，
+// 否则较早的旧快照后写会覆盖刚加入的调用方。
+func TestConcurrentSetAllowCallerPersistsAllEntries(t *testing.T) {
+	oldPath := allowCallerStateFile
+	allowCallerStateFile = filepath.Join(t.TempDir(), "allow-callers.ini")
+	defer func() {
+		allowCallerStateFile = oldPath
+	}()
+
+	sysBus := &ofdbus.MockDBus{}
+	sysBus.MockInterfaceDbusIfc.On("GetId", dbus.Flags(0)).Return("bus-id-1", nil)
+
+	const n = 32
+	names := make([]string, n)
+	for i := range names {
+		names[i] = fmt.Sprintf(":1.%d", i+100)
+		sysBus.MockInterfaceDbusIfc.On("GetNameOwner", dbus.Flags(0), names[i]).Return(names[i], nil)
+	}
+
+	m := &Manager{
+		service:       newTestService(),
+		sysDBusDaemon: sysBus,
+	}
+
+	var wg sync.WaitGroup
+	for _, name := range names {
+		wg.Add(1)
+		go func(name string) {
+			defer wg.Done()
+			assert.Nil(t, m.SetAllowCaller(name))
+		}(name)
+	}
+	wg.Wait()
+
+	kf := keyfile.NewKeyFile()
+	require.NoError(t, kf.LoadFromFile(allowCallerStateFile))
+	callers, err := kf.GetStringList(allowCallerStateSection, callerKey)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, names, callers)
+
+	m.PropsMu.RLock()
+	memCallers := append(strv.Strv(nil), m.allowCallServiceList...)
+	m.PropsMu.RUnlock()
+	assert.ElementsMatch(t, names, []string(memCallers))
 }
