@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/godbus/dbus/v5"
+	"github.com/linuxdeepin/lastore-daemon/src/internal/config"
 	"github.com/linuxdeepin/lastore-daemon/src/internal/system"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -93,4 +95,91 @@ func TestHandleOSSignal(t *testing.T) {
 	_ = syscall.Kill(os.Getpid(), syscall.SIGINT)
 	// Let the handler process the signal and call m.service.Quit().
 	time.Sleep(50 * time.Millisecond)
+}
+
+func TestCanAutoQuitFalseWhileAllowCallerOpActive(t *testing.T) {
+	gate := newAllowCallerDispatchGate()
+	m := &Manager{config: config.NewConfig(""), allowCallerGate: gate}
+
+	assert.True(t, gate.onIncomingSetAllowCaller())
+	assert.False(t, m.canAutoQuit())
+
+	gate.setAllowCallerDone()
+	assert.True(t, m.canAutoQuit())
+	// 自动退出提交后，新的 SetAllowCaller 分发必须被阻断。
+	assert.False(t, gate.onIncomingSetAllowCaller())
+}
+
+func TestCanAutoQuitFalseWhileRemoveCallerActive(t *testing.T) {
+	gate := newAllowCallerDispatchGate()
+	m := &Manager{config: config.NewConfig(""), allowCallerGate: gate}
+
+	assert.True(t, gate.beginRemoveCaller())
+	assert.False(t, m.canAutoQuit())
+	gate.endRemoveCaller()
+	assert.True(t, m.canAutoQuit())
+}
+
+func TestAllowCallerGateInterceptsSetAllowCallerMessage(t *testing.T) {
+	gate := newAllowCallerDispatchGate()
+	msg := &dbus.Message{
+		Type: dbus.TypeMethodCall,
+		Headers: map[dbus.HeaderField]dbus.Variant{
+			dbus.FieldMember:    dbus.MakeVariant("SetAllowCaller"),
+			dbus.FieldInterface: dbus.MakeVariant("org.deepin.dde.Lastore1.Manager"),
+			dbus.FieldPath:      dbus.MakeVariant(dbus.ObjectPath("/org/deepin/dde/Lastore1")),
+			dbus.FieldSignature: dbus.MakeVariant(dbus.SignatureOf("")),
+		},
+	}
+	gate.intercept(msg)
+	gate.mu.Lock()
+	pending := gate.pendingSets
+	gate.mu.Unlock()
+	assert.Equal(t, 1, pending)
+	gate.setAllowCallerDone()
+	gate.mu.Lock()
+	pending = gate.pendingSets
+	gate.mu.Unlock()
+	assert.Equal(t, 0, pending)
+
+	// 参数签名不匹配的调用不会被 godbus 分发到 handler，不能计入 pending。
+	badSig := &dbus.Message{
+		Type: dbus.TypeMethodCall,
+		Headers: map[dbus.HeaderField]dbus.Variant{
+			dbus.FieldMember:    dbus.MakeVariant("SetAllowCaller"),
+			dbus.FieldInterface: dbus.MakeVariant("org.deepin.dde.Lastore1.Manager"),
+			dbus.FieldPath:      dbus.MakeVariant(dbus.ObjectPath("/org/deepin/dde/Lastore1")),
+			dbus.FieldSignature: dbus.MakeVariant(dbus.SignatureOf(1)),
+		},
+	}
+	gate.intercept(badSig)
+	gate.mu.Lock()
+	pending = gate.pendingSets
+	gate.mu.Unlock()
+	assert.Equal(t, 0, pending)
+}
+
+func TestShutdownAllowCallerOpsWaitsForActiveOp(t *testing.T) {
+	gate := newAllowCallerDispatchGate()
+	m := &Manager{allowCallerGate: gate}
+	require.True(t, gate.onIncomingSetAllowCaller())
+
+	done := make(chan struct{})
+	go func() {
+		m.shutdownAllowCallerOps()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		t.Fatal("shutdownAllowCallerOps returned while allow-caller op was active")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	gate.setAllowCallerDone()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("shutdownAllowCallerOps did not return after allow-caller op finished")
+	}
 }
