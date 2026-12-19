@@ -136,6 +136,8 @@ msgstr "Neue Version verfügbar!"
 #: ../src/lastore-daemon/manager_update.go:258
 msgid "New version available! Please go to control-center to check"
 msgstr ""
+"Neue Version verfügbar! Bitte gehen Sie in das Kontrollzentrum zum "
+"überprüfen."
 
 #: ../src/lastore-daemon/manager_update.go:316
 msgid "Failed to check for updates. Please check your network."
