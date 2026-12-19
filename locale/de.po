@@ -153,12 +153,12 @@ msgstr ""
 
 #: ../src/lastore-daemon/manager_update.go:407
 msgid "timer has changed. Please reboot to take effect"
-msgstr ""
+msgstr "Timer ist geändert. Zum anwenden bitte neustarten."
 
 #: ../src/lastore-daemon/manager_update.go:851
 #, c-format
 msgid "The computer will be updated at %s"
-msgstr ""
+msgstr "Der Computer wird um %s aktualisiert."
 
 #: ../src/lastore-daemon/manager_upgrade.go:111
 msgid "Backing up and installing updates..."
