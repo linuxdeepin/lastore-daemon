@@ -166,7 +166,7 @@ msgstr "Wird gesichert und Aktualisierungen werden installiert ..."
 
 #: ../src/lastore-daemon/manager_upgrade.go:216
 msgid "Start to update. Please do not shutdown"
-msgstr ""
+msgstr "Aktualisierung wird jetzt eingebaut. Bitte nicht herunterfahren."
 
 #: ../src/lastore-daemon/manager_upgrade.go:292
 msgid "Backup failed!"
@@ -178,7 +178,7 @@ msgstr "Erneut sichern"
 
 #: ../src/lastore-daemon/manager_upgrade.go:293
 msgid "Proceed to Update"
-msgstr ""
+msgstr "Aktualisieren fortsetzen"
 
 #: ../src/lastore-daemon/manager_upgrade.go:648
 msgid ""
