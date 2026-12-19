@@ -127,7 +127,7 @@ msgstr "Ablehnen"
 #: ../src/lastore-daemon/manager_download.go:431
 #, c-format
 msgid "Downloading completed. The computer will be updated at %s"
-msgstr ""
+msgstr "Herunterladen abgeschlossen. Der Computer wird um %s aktualisiert"
 
 #: ../src/lastore-daemon/manager_update.go:252
 msgid "New version available!"
