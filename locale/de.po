@@ -236,4 +236,4 @@ msgstr "Jetzt neu starten"
 #: ../usr/libexec/lastore-daemon/package_guard_policy.py:44
 #, python-format
 msgid "Error: Protected packages, removal blocked: %s"
-msgstr ""
+msgstr "Fehler: Geschützte Pakete, Ersetzen blockiert: %s"
