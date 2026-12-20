@@ -77,8 +77,8 @@ msgstr ""
 msgid ""
 "New version available! The download of the update package will begin shortly"
 msgstr ""
-"Neue Version erhältlich! Das Herunterladen des Aktualisierungspaketes "
-"beginnt in Kürze"
+"Neue Version verfügbar! Das Herunterladen des Aktualisierungspaketes beginnt"
+" in Kürze"
 
 #: ../src/lastore-daemon/manager_download.go:276
 msgid "New version available! Downloading..."
@@ -153,7 +153,7 @@ msgstr ""
 
 #: ../src/lastore-daemon/manager_update.go:407
 msgid "timer has changed. Please reboot to take effect"
-msgstr "Timer ist geändert. Zum anwenden bitte neustarten."
+msgstr "Timer ist geändert. Zum Anwenden bitte neustarten."
 
 #: ../src/lastore-daemon/manager_update.go:851
 #, c-format
