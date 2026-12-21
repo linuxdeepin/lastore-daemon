@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/godbus/dbus/v5"
+	login1 "github.com/linuxdeepin/go-dbus-factory/system/org.freedesktop.login1"
 	"github.com/linuxdeepin/go-lib/dbusutil"
 	"github.com/linuxdeepin/lastore-daemon/src/internal/config"
 	"github.com/linuxdeepin/lastore-daemon/src/internal/system"
@@ -523,6 +524,79 @@ func TestManagerIfcSetAutoClean(t *testing.T) {
 func TestManagerIfcPrepareFullScreenUpgradeInvalidJSON(t *testing.T) {
 	m := &Manager{service: newRootConnService(t)}
 	assert.NotNil(t, m.PrepareFullScreenUpgrade(ifcTestSender, "not-json"))
+}
+
+type fakeLoginManager struct {
+	login1.Manager
+	sessionByPID map[uint32]dbus.ObjectPath
+	sessions     []login1.SessionDetail
+	listErr      error
+	listCalls    int
+}
+
+func (f *fakeLoginManager) GetSessionByPID(flags dbus.Flags, pid uint32) (dbus.ObjectPath, error) {
+	if path, ok := f.sessionByPID[pid]; ok && path != "" {
+		return path, nil
+	}
+	return "", assert.AnError
+}
+
+func (f *fakeLoginManager) ListSessions(flags dbus.Flags) ([]login1.SessionDetail, error) {
+	f.listCalls++
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	return f.sessions, nil
+}
+
+func TestGetLoginSessionPathUsesSessionByPID(t *testing.T) {
+	fake := &fakeLoginManager{
+		sessionByPID: map[uint32]dbus.ObjectPath{5450: "/org/freedesktop/login1/session/_27"},
+	}
+	m := &Manager{service: newRootConnService(t), loginManager: fake}
+	path, err := m.getLoginSessionPath(ifcTestSender, 5450)
+	require.NoError(t, err)
+	assert.Equal(t, dbus.ObjectPath("/org/freedesktop/login1/session/_27"), path)
+	assert.Equal(t, 0, fake.listCalls)
+}
+
+func TestGetLoginSessionPathFallsBackToSeatSessionByUID(t *testing.T) {
+	fake := &fakeLoginManager{
+		sessions: []login1.SessionDetail{
+			{SessionId: "1", UID: 1000, SeatId: "seat0", Path: "/org/freedesktop/login1/session/_1"},
+			{SessionId: "2", UID: 0, SeatId: "seat0", Path: "/org/freedesktop/login1/session/_2"},
+		},
+	}
+	m := &Manager{service: newRootConnService(t), loginManager: fake}
+	path, err := m.getLoginSessionPath(ifcTestSender, 5450)
+	require.NoError(t, err)
+	assert.Equal(t, dbus.ObjectPath("/org/freedesktop/login1/session/_2"), path)
+	assert.Equal(t, 1, fake.listCalls)
+}
+
+func TestGetLoginSessionPathFallbackRequiresSeat(t *testing.T) {
+	fake := &fakeLoginManager{
+		sessions: []login1.SessionDetail{
+			{SessionId: "1", UID: 0, SeatId: "", Path: "/org/freedesktop/login1/session/_1"},
+		},
+	}
+	m := &Manager{service: newRootConnService(t), loginManager: fake}
+	_, err := m.getLoginSessionPath(ifcTestSender, 5450)
+	assert.Error(t, err)
+}
+
+func TestGetLoginSessionPathFallbackListError(t *testing.T) {
+	fake := &fakeLoginManager{listErr: assert.AnError}
+	m := &Manager{service: newRootConnService(t), loginManager: fake}
+	_, err := m.getLoginSessionPath(ifcTestSender, 5450)
+	assert.Error(t, err)
+}
+
+func TestGetLoginSessionPathFallbackGetConnUIDError(t *testing.T) {
+	fake := &fakeLoginManager{}
+	m := &Manager{service: newFailingConnService(t), loginManager: fake}
+	_, err := m.getLoginSessionPath(ifcTestSender, 5450)
+	assert.Error(t, err)
 }
 
 func TestManagerIfcQueryAllSizeWithSourceEmptyMode(t *testing.T) {
