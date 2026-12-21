@@ -27,13 +27,12 @@ func (m *Manager) canAutoQuit() bool {
 	m.PropsMu.RLock()
 	jobList := m.jobList
 	m.PropsMu.RUnlock()
-	haveActiveJob := len(jobList) > 0
-	// for _, job := range jobList {
-	// 	if (job.Status != system.FailedStatus || job.retry > 0) && job.Status != system.PausedStatus {
-	// 		logger.Info(job.Id)
-	// 		haveActiveJob = true
-	// 	}
-	// }
+	haveActiveJob := false
+	for _, job := range jobList {
+		if (job.Status != system.FailedStatus || job.retry > 0) && job.Status != system.PausedStatus {
+			haveActiveJob = true
+		}
+	}
 	m.autoQuitCountMu.Lock()
 	inhibitAutoQuitCount := m.inhibitAutoQuitCount
 	m.autoQuitCountMu.Unlock()
