@@ -414,10 +414,12 @@ func TestIsMajorUpgrade(t *testing.T) {
 		newVersion string
 		want       bool
 	}{
-		// 专业版：MinorVersion 为纯数字
-		{"professional: 2500 -> 2510 major", "2500", "2510", true},
+		// 专业版：MinorVersion 为纯数字，格式为 MajorVersion*100+MinorVersion
+		{"professional: 2500 -> 2502 not major", "2500", "2502", false},
+		{"professional: 2500 -> 2510 not major", "2500", "2510", false},
 		{"professional: 2510 -> 2500 not major", "2510", "2500", false},
 		{"professional: 2500 -> 2500 equal", "2500", "2500", false},
+		{"professional: 2500 -> 2600 major", "2500", "2600", true},
 		// 社区版：MinorVersion 以 "." 分段，取第一段
 		{"community: 25.2.1 -> 26.1.0 major", "25.2.1", "26.1.0", true},
 		{"community: 26.1.0 -> 25.2.1 not major", "26.1.0", "25.2.1", false},
