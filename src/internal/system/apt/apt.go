@@ -58,6 +58,12 @@ func createCommandLine(cmdType string, cmdArgs []string) *exec.Cmd {
 		options["Acquire::Retries"] = strconv.Itoa(downloadRetries)
 		args = append(args, "-m")
 	}
+	// apt-get dist-upgrade 默认不会自动清理无用的旧内核（apt 命令才会），
+	// 显式开启仅清理内核的选项，避免与 apt 命令的 dist-upgrade 行为不一致。
+	// 只在内核包被标记为 auto 时才生效，不触发其他软件包的 autoremove。
+	if cmdType == system.DistUpgradeJobType {
+		options["APT::Get::AutomaticRemove::Kernels"] = "true"
+	}
 
 	for k, v := range options {
 		args = append(args, "-o", k+"="+v)
