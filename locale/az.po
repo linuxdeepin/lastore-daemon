@@ -14,7 +14,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-02-04 16:19+0800\n"
+"POT-Creation-Date: 2026-12-10 17:02+0800\n"
 "PO-Revision-Date: 2025-04-25 05:57+0000\n"
 "Last-Translator: xxmn77 <xxmn77@gmail.com>, 2026\n"
 "Language-Team: Azerbaijani (https://app.transifex.com/linuxdeepin/teams/3617/az/)\n"
@@ -24,155 +24,151 @@ msgstr ""
 "Language: az\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: ../src/lastore-daemon/inhibitor.go:44
+#: ../src/lastore-daemon/inhibitor.go:30
 msgid "Installing updates..."
 msgstr "Yenilənmələr quraşdırılır..."
 
-#: ../src/lastore-daemon/inhibitor.go:46
+#: ../src/lastore-daemon/inhibitor.go:32
 msgid "Tasks are running..."
 msgstr "Tapşırıqlar yerinə yetirilir..."
 
-#: ../src/lastore-daemon/inhibitor.go:48
-msgid "Preventing from shutting down"
-msgstr "Sönməsinin qarşısı alınır"
-
-#: ../src/lastore-daemon/main.go:195 ../src/lastore-daemon/main.go:199
+#: ../src/lastore-daemon/main.go:204 ../src/lastore-daemon/main.go:208
 msgid "Control Center"
 msgstr "İdarəetmə Mərkəzi"
 
-#: ../src/lastore-daemon/main.go:197
+#: ../src/lastore-daemon/main.go:206
 msgid "App Store"
 msgstr "Tətbiq Mağazası"
 
-#: ../src/lastore-daemon/manager.go:485
+#: ../src/lastore-daemon/manager.go:589
 msgid "Removed successfully"
 msgstr "Uğurla silindi"
 
-#: ../src/lastore-daemon/manager.go:490
+#: ../src/lastore-daemon/manager.go:594
 msgid "Failed to remove the app"
 msgstr "Tətbiq silinə bilmədi"
 
-#: ../src/lastore-daemon/manager.go:493
+#: ../src/lastore-daemon/manager.go:597
 msgid "Retry"
 msgstr "Bir daha cəhd edin"
 
-#: ../src/lastore-daemon/manager.go:495
+#: ../src/lastore-daemon/manager.go:599
 msgid "Cancel"
 msgstr "İmtina"
 
-#: ../src/lastore-daemon/manager.go:529
+#: ../src/lastore-daemon/manager.go:645
 msgid "Package cache wiped"
 msgstr "Paket keşi təmizləndi"
 
-#: ../src/lastore-daemon/manager_check.go:48
+#: ../src/lastore-daemon/manager_check.go:46
 msgid "Checking and installing updates..."
 msgstr "Yenilənmələr yoxlanılır və quraşdırılır..."
 
-#: ../src/lastore-daemon/manager_download.go:92
-#: ../src/lastore-daemon/manager_download.go:206
+#: ../src/lastore-daemon/manager_download.go:194
+#: ../src/lastore-daemon/manager_download.go:340
 #, c-format
 msgid "Downloading updates failed. Please free up %s disk space first."
 msgstr ""
 
-#: ../src/lastore-daemon/manager_download.go:124
+#: ../src/lastore-daemon/manager_download.go:242
 msgid ""
 "New version available! The download of the update package will begin shortly"
 msgstr ""
 
-#: ../src/lastore-daemon/manager_download.go:154
+#: ../src/lastore-daemon/manager_download.go:276
 msgid "New version available! Downloading..."
 msgstr "Yeni versiya əlçatandır! Endirilir..."
 
-#: ../src/lastore-daemon/manager_download.go:157
-#: ../src/lastore-daemon/manager_download.go:224
-#: ../src/lastore-daemon/manager_update.go:238
-#: ../src/lastore-daemon/manager_update.go:294
+#: ../src/lastore-daemon/manager_download.go:279
+#: ../src/lastore-daemon/manager_download.go:355
+#: ../src/lastore-daemon/manager_update.go:253
+#: ../src/lastore-daemon/manager_update.go:317
 msgid "View"
 msgstr "Baxış"
 
-#: ../src/lastore-daemon/manager_download.go:212
-#: ../src/lastore-daemon/manager_upgrade.go:672
+#: ../src/lastore-daemon/manager_download.go:348
+#: ../src/lastore-daemon/manager_upgrade.go:712
 msgid "Updates failed: damaged files. Please update again."
 msgstr "Yenilənmə baş tutmadı: fayllar korlanıb. Lütfən bir daha yeniləyin."
 
-#: ../src/lastore-daemon/manager_download.go:213
-#: ../src/lastore-daemon/manager_upgrade.go:673
+#: ../src/lastore-daemon/manager_download.go:349
+#: ../src/lastore-daemon/manager_upgrade.go:713
 msgid "Try Again"
 msgstr "Yenidən cəhd et"
 
-#: ../src/lastore-daemon/manager_download.go:223
+#: ../src/lastore-daemon/manager_download.go:354
 msgid "Downloading updates failed. Please check your network."
 msgstr ""
 "Yenilənmələrin endirilməsi baş tutmadı. İnternet bağlantısını yoxlayın."
 
-#: ../src/lastore-daemon/manager_download.go:287
+#: ../src/lastore-daemon/manager_download.go:418
 msgid ""
 "Downloading completed. You can install updates when shutdown or reboot."
 msgstr ""
 "Endirmə başa çatdı. Yenilənmələri söndürmə və ya yenidən başlatma zamanı "
 "quraşdıra bilərsiniz."
 
-#: ../src/lastore-daemon/manager_download.go:290
+#: ../src/lastore-daemon/manager_download.go:421
 msgid "Update Now"
 msgstr "İndi yeniləmək"
 
-#: ../src/lastore-daemon/manager_download.go:292
+#: ../src/lastore-daemon/manager_download.go:423
 msgid "Dismiss"
 msgstr "Ləğv et"
 
-#: ../src/lastore-daemon/manager_download.go:300
+#: ../src/lastore-daemon/manager_download.go:431
 #, c-format
 msgid "Downloading completed. The computer will be updated at %s"
 msgstr ""
 
-#: ../src/lastore-daemon/manager_update.go:237
+#: ../src/lastore-daemon/manager_update.go:252
 msgid "New version available!"
 msgstr "Yeni versiya əlçatandır!"
 
-#: ../src/lastore-daemon/manager_update.go:243
+#: ../src/lastore-daemon/manager_update.go:258
 msgid "New version available! Please go to control-center to check"
 msgstr ""
 
-#: ../src/lastore-daemon/manager_update.go:293
+#: ../src/lastore-daemon/manager_update.go:316
 msgid "Failed to check for updates. Please check your network."
 msgstr "Yenilənmələri yoxlamaq mümkün olmadı. İnternet bağlantısını yoxla."
 
-#: ../src/lastore-daemon/manager_update.go:299
+#: ../src/lastore-daemon/manager_update.go:322
 msgid "Failed to check for updates. Please clean up your disk first."
 msgstr ""
 "Yenilənmələri yoxlamaq mümkün olmadı. Öncə diskinizi təmizləməniz xahiş "
 "olunur."
 
-#: ../src/lastore-daemon/manager_update.go:370
+#: ../src/lastore-daemon/manager_update.go:407
 msgid "timer has changed. Please reboot to take effect"
 msgstr ""
 
-#: ../src/lastore-daemon/manager_update.go:703
+#: ../src/lastore-daemon/manager_update.go:851
 #, c-format
 msgid "The computer will be updated at %s"
 msgstr ""
 
-#: ../src/lastore-daemon/manager_upgrade.go:104
+#: ../src/lastore-daemon/manager_upgrade.go:111
 msgid "Backing up and installing updates..."
 msgstr "Ehtiyyat nüsxə yaradılır və yenilənmələr quraşdırılır..."
 
-#: ../src/lastore-daemon/manager_upgrade.go:204
+#: ../src/lastore-daemon/manager_upgrade.go:216
 msgid "Start to update. Please do not shutdown"
 msgstr ""
 
-#: ../src/lastore-daemon/manager_upgrade.go:267
+#: ../src/lastore-daemon/manager_upgrade.go:292
 msgid "Backup failed!"
 msgstr "Ehtiyyat nüsxə saxlamaq mümkün olmadı!"
 
-#: ../src/lastore-daemon/manager_upgrade.go:268
+#: ../src/lastore-daemon/manager_upgrade.go:293
 msgid "Back Up Again"
 msgstr "Yenidən ehtiyyat nüsxə yarat"
 
-#: ../src/lastore-daemon/manager_upgrade.go:268
+#: ../src/lastore-daemon/manager_upgrade.go:293
 msgid "Proceed to Update"
 msgstr "Yenilənməyə davam et"
 
-#: ../src/lastore-daemon/manager_upgrade.go:605
+#: ../src/lastore-daemon/manager_upgrade.go:648
 msgid ""
 "The battery capacity is lower than 60%. To get successful updates, please "
 "plug in."
@@ -180,7 +176,7 @@ msgstr ""
 "Batareyanın tutumu 60%-dən aşağıdır. Yenilənmələri uğurla tamamlamaq üçün "
 "kompyteri elektrik şəbəkəsinə qoşun."
 
-#: ../src/lastore-daemon/manager_upgrade.go:683
+#: ../src/lastore-daemon/manager_upgrade.go:723
 msgid ""
 "Updates failed: insufficient disk space. Please reboot to avoid the effect "
 "on your system."
@@ -188,39 +184,44 @@ msgstr ""
 "Yenilənmə baş tutmadı: disk sahəsi kifayət qədər deyil. Kmpyuterinizə olacaq"
 " təsirin qarşsını almaq üçün onu yenidən başladın."
 
-#: ../src/lastore-daemon/manager_upgrade.go:684
-#: ../src/lastore-daemon/manager_upgrade.go:701
+#: ../src/lastore-daemon/manager_upgrade.go:724
+#: ../src/lastore-daemon/manager_upgrade.go:743
 msgid "Reboot"
 msgstr "Yenidən başlat"
 
-#: ../src/lastore-daemon/manager_upgrade.go:688
+#: ../src/lastore-daemon/manager_upgrade.go:730
 msgid "Updates failed: insufficient disk space."
 msgstr "Yenilənmə baş tutmadı: diskdə boş sahə azdır."
 
-#: ../src/lastore-daemon/manager_upgrade.go:700
+#: ../src/lastore-daemon/manager_upgrade.go:742
 msgid "Updates failed. Please reboot to avoid the effect on your system."
 msgstr ""
 "Yenilənmə baş tutmadı: Sisteminizə təsirin qarşısını almaq üçün onu yenidən "
 "başladın."
 
-#: ../src/lastore-daemon/manager_upgrade.go:705
+#: ../src/lastore-daemon/manager_upgrade.go:749
 msgid "Updates failed."
 msgstr "Yenilənmə baş tutmadı."
 
-#: ../src/lastore-daemon/manager_upgrade.go:795
+#: ../src/lastore-daemon/manager_upgrade.go:846
 msgid "Updates successful"
 msgstr "Yenilənmə uğurlu oldu"
 
-#: ../src/lastore-daemon/manager_upgrade.go:796
+#: ../src/lastore-daemon/manager_upgrade.go:847
 msgid "Restart the computer to use the system and applications properly."
 msgstr ""
 "Sistemi və tətbiqləri düzgün istifadə edə bilmək üçün komputeri yenidən "
 "başladın"
 
-#: ../src/lastore-daemon/manager_upgrade.go:797
+#: ../src/lastore-daemon/manager_upgrade.go:848
 msgid "Reboot Later"
 msgstr "Sonra yenidən başlatmaq"
 
-#: ../src/lastore-daemon/manager_upgrade.go:797
+#: ../src/lastore-daemon/manager_upgrade.go:848
 msgid "Reboot Now"
 msgstr "İndi Yenidən Başlat"
+
+#: ../usr/libexec/lastore-daemon/package_guard_policy.py:44
+#, python-format
+msgid "Error: Protected packages, removal blocked: %s"
+msgstr ""

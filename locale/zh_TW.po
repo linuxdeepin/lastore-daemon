@@ -15,7 +15,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PACKAGE VERSION\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-02-04 16:19+0800\n"
+"POT-Creation-Date: 2026-12-10 17:02+0800\n"
 "PO-Revision-Date: 2025-04-25 05:57+0000\n"
 "Last-Translator: deepiner, 2026\n"
 "Language-Team: Chinese (Taiwan) (https://app.transifex.com/linuxdeepin/teams/3617/zh_TW/)\n"
@@ -25,194 +25,191 @@ msgstr ""
 "Language: zh_TW\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
-#: ../src/lastore-daemon/inhibitor.go:44
+#: ../src/lastore-daemon/inhibitor.go:30
 msgid "Installing updates..."
 msgstr "正在安裝更新..."
 
-#: ../src/lastore-daemon/inhibitor.go:46
+#: ../src/lastore-daemon/inhibitor.go:32
 msgid "Tasks are running..."
 msgstr "任務運行中..."
 
-#: ../src/lastore-daemon/inhibitor.go:48
-msgid "Preventing from shutting down"
-msgstr "正在阻止關機..."
-
-#: ../src/lastore-daemon/main.go:195 ../src/lastore-daemon/main.go:199
+#: ../src/lastore-daemon/main.go:204 ../src/lastore-daemon/main.go:208
 msgid "Control Center"
 msgstr "控制中心"
 
-#: ../src/lastore-daemon/main.go:197
+#: ../src/lastore-daemon/main.go:206
 msgid "App Store"
 msgstr "應用程式商店"
 
-#: ../src/lastore-daemon/manager.go:485
+#: ../src/lastore-daemon/manager.go:589
 msgid "Removed successfully"
 msgstr "移除成功"
 
-#: ../src/lastore-daemon/manager.go:490
+#: ../src/lastore-daemon/manager.go:594
 msgid "Failed to remove the app"
 msgstr "移除失敗"
 
-#: ../src/lastore-daemon/manager.go:493
+#: ../src/lastore-daemon/manager.go:597
 msgid "Retry"
 msgstr "重試"
 
-#: ../src/lastore-daemon/manager.go:495
+#: ../src/lastore-daemon/manager.go:599
 msgid "Cancel"
 msgstr "取消"
 
-#: ../src/lastore-daemon/manager.go:529
+#: ../src/lastore-daemon/manager.go:645
 msgid "Package cache wiped"
 msgstr "已清除軟體包快取"
 
-#: ../src/lastore-daemon/manager_check.go:48
+#: ../src/lastore-daemon/manager_check.go:46
 msgid "Checking and installing updates..."
 msgstr "正在檢查和安裝更新..."
 
-#: ../src/lastore-daemon/manager_download.go:92
-#: ../src/lastore-daemon/manager_download.go:206
+#: ../src/lastore-daemon/manager_download.go:194
+#: ../src/lastore-daemon/manager_download.go:340
 #, c-format
 msgid "Downloading updates failed. Please free up %s disk space first."
 msgstr "更新包下載失敗，請釋放%s空間"
 
-#: ../src/lastore-daemon/manager_download.go:124
+#: ../src/lastore-daemon/manager_download.go:242
 msgid ""
 "New version available! The download of the update package will begin shortly"
 msgstr "檢測到新的更新任務，即將開始下載更新包"
 
-#: ../src/lastore-daemon/manager_download.go:154
+#: ../src/lastore-daemon/manager_download.go:276
 msgid "New version available! Downloading..."
 msgstr "檢查到有新系統版本，正在為您下載..."
 
-#: ../src/lastore-daemon/manager_download.go:157
-#: ../src/lastore-daemon/manager_download.go:224
-#: ../src/lastore-daemon/manager_update.go:238
-#: ../src/lastore-daemon/manager_update.go:294
+#: ../src/lastore-daemon/manager_download.go:279
+#: ../src/lastore-daemon/manager_download.go:355
+#: ../src/lastore-daemon/manager_update.go:253
+#: ../src/lastore-daemon/manager_update.go:317
 msgid "View"
 msgstr "瀏覽"
 
-#: ../src/lastore-daemon/manager_download.go:212
-#: ../src/lastore-daemon/manager_upgrade.go:672
+#: ../src/lastore-daemon/manager_download.go:348
+#: ../src/lastore-daemon/manager_upgrade.go:712
 msgid "Updates failed: damaged files. Please update again."
 msgstr "部分文件損壞，此次更新失敗，請重新更新"
 
-#: ../src/lastore-daemon/manager_download.go:213
-#: ../src/lastore-daemon/manager_upgrade.go:673
+#: ../src/lastore-daemon/manager_download.go:349
+#: ../src/lastore-daemon/manager_upgrade.go:713
 msgid "Try Again"
 msgstr "重試"
 
-#: ../src/lastore-daemon/manager_download.go:223
+#: ../src/lastore-daemon/manager_download.go:354
 msgid "Downloading updates failed. Please check your network."
 msgstr "更新包下載失敗，請檢查網路設定"
 
-#: ../src/lastore-daemon/manager_download.go:287
+#: ../src/lastore-daemon/manager_download.go:418
 msgid ""
 "Downloading completed. You can install updates when shutdown or reboot."
 msgstr "更新包已下載完成，您可以在關機或重啟時安裝更新"
 
-#: ../src/lastore-daemon/manager_download.go:290
+#: ../src/lastore-daemon/manager_download.go:421
 msgid "Update Now"
 msgstr "立刻更新"
 
-#: ../src/lastore-daemon/manager_download.go:292
+#: ../src/lastore-daemon/manager_download.go:423
 msgid "Dismiss"
 msgstr "忽略"
 
-#: ../src/lastore-daemon/manager_download.go:300
+#: ../src/lastore-daemon/manager_download.go:431
 #, c-format
 msgid "Downloading completed. The computer will be updated at %s"
 msgstr "更新包下載完成，將於%s開始更新。"
 
-#: ../src/lastore-daemon/manager_update.go:237
+#: ../src/lastore-daemon/manager_update.go:252
 msgid "New version available!"
 msgstr "檢查到有新系統版本"
 
-#: ../src/lastore-daemon/manager_update.go:243
+#: ../src/lastore-daemon/manager_update.go:258
 msgid "New version available! Please go to control-center to check"
 msgstr "檢測到新的更新任務，請進入控制中心查看"
 
-#: ../src/lastore-daemon/manager_update.go:293
+#: ../src/lastore-daemon/manager_update.go:316
 msgid "Failed to check for updates. Please check your network."
 msgstr "檢測更新失敗，請檢查網路設定"
 
-#: ../src/lastore-daemon/manager_update.go:299
+#: ../src/lastore-daemon/manager_update.go:322
 msgid "Failed to check for updates. Please clean up your disk first."
 msgstr "檢測更新失敗，請清理磁碟空間"
 
-#: ../src/lastore-daemon/manager_update.go:370
+#: ../src/lastore-daemon/manager_update.go:407
 msgid "timer has changed. Please reboot to take effect"
 msgstr "終端更新管理設定已重新整理，重啟後生效"
 
-#: ../src/lastore-daemon/manager_update.go:703
+#: ../src/lastore-daemon/manager_update.go:851
 #, c-format
 msgid "The computer will be updated at %s"
 msgstr "系統將於%s更新"
 
-#: ../src/lastore-daemon/manager_upgrade.go:104
+#: ../src/lastore-daemon/manager_upgrade.go:111
 msgid "Backing up and installing updates..."
 msgstr "備份和安裝更新中..."
 
-#: ../src/lastore-daemon/manager_upgrade.go:204
+#: ../src/lastore-daemon/manager_upgrade.go:216
 msgid "Start to update. Please do not shutdown"
 msgstr "系統開始更新，更新完成前請不要關閉電腦"
 
-#: ../src/lastore-daemon/manager_upgrade.go:267
+#: ../src/lastore-daemon/manager_upgrade.go:292
 msgid "Backup failed!"
 msgstr "備份失敗"
 
-#: ../src/lastore-daemon/manager_upgrade.go:268
+#: ../src/lastore-daemon/manager_upgrade.go:293
 msgid "Back Up Again"
 msgstr "重新備份"
 
-#: ../src/lastore-daemon/manager_upgrade.go:268
+#: ../src/lastore-daemon/manager_upgrade.go:293
 msgid "Proceed to Update"
 msgstr "繼續更新"
 
-#: ../src/lastore-daemon/manager_upgrade.go:605
+#: ../src/lastore-daemon/manager_upgrade.go:648
 msgid ""
 "The battery capacity is lower than 60%. To get successful updates, please "
 "plug in."
 msgstr "電池電量低於60%，為保障更新成功，請及時接入電源"
 
-#: ../src/lastore-daemon/manager_upgrade.go:683
+#: ../src/lastore-daemon/manager_upgrade.go:723
 msgid ""
 "Updates failed: insufficient disk space. Please reboot to avoid the effect "
 "on your system."
 msgstr "磁碟空間不足，此次更新失敗，請嘗試重啟，以避免影響系統正常使用"
 
-#: ../src/lastore-daemon/manager_upgrade.go:684
-#: ../src/lastore-daemon/manager_upgrade.go:701
+#: ../src/lastore-daemon/manager_upgrade.go:724
+#: ../src/lastore-daemon/manager_upgrade.go:743
 msgid "Reboot"
 msgstr "重啟"
 
-#: ../src/lastore-daemon/manager_upgrade.go:688
+#: ../src/lastore-daemon/manager_upgrade.go:730
 msgid "Updates failed: insufficient disk space."
 msgstr "磁碟空間不足，此次更新失敗"
 
-#: ../src/lastore-daemon/manager_upgrade.go:700
+#: ../src/lastore-daemon/manager_upgrade.go:742
 msgid "Updates failed. Please reboot to avoid the effect on your system."
 msgstr "此次更新失敗，請嘗試重啟，以避免影響系統正常使用"
 
-#: ../src/lastore-daemon/manager_upgrade.go:705
+#: ../src/lastore-daemon/manager_upgrade.go:749
 msgid "Updates failed."
 msgstr "此次更新失敗"
 
-#: ../src/lastore-daemon/manager_upgrade.go:795
+#: ../src/lastore-daemon/manager_upgrade.go:846
 msgid "Updates successful"
 msgstr "更新成功 "
 
-#: ../src/lastore-daemon/manager_upgrade.go:796
+#: ../src/lastore-daemon/manager_upgrade.go:847
 msgid "Restart the computer to use the system and applications properly."
 msgstr "為了您能夠正常地使用系統和應用，更新後請重新啟動系統"
 
-#: ../src/lastore-daemon/manager_upgrade.go:797
+#: ../src/lastore-daemon/manager_upgrade.go:848
 msgid "Reboot Later"
 msgstr "稍後重啟"
 
-#: ../src/lastore-daemon/manager_upgrade.go:797
+#: ../src/lastore-daemon/manager_upgrade.go:848
 msgid "Reboot Now"
 msgstr "立即重啟"
 
+#: ../usr/libexec/lastore-daemon/package_guard_policy.py:44
 #, python-format
 msgid "Error: Protected packages, removal blocked: %s"
-msgstr "錯誤: 受保護軟體套件，已阻止移除：%s"
+msgstr ""
