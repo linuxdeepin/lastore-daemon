@@ -76,7 +76,7 @@ func TestCreateCommandLine(t *testing.T) {
 			cmdType:     system.DistUpgradeJobType,
 			cmdArgs:     []string{},
 			wantPathSub: "apt-get",
-			wantContain: []string{"dist-upgrade", "--allow-downgrades"},
+			wantContain: []string{"dist-upgrade", "--allow-downgrades", "APT::Get::AutomaticRemove::Kernels=true"},
 		},
 		{
 			name:        "prepare_dist_upgrade",
@@ -157,6 +157,20 @@ func TestCreateCommandLineDownloadRetries(t *testing.T) {
 	} {
 		cmd := createCommandLine(cmdType, []string{"vim"})
 		assert.NotContains(t, strings.Join(cmd.Args, " "), "Acquire::Retries", cmdType)
+	}
+}
+
+func TestCreateCommandLineKernelAutoRemoveOnlyOnDistUpgrade(t *testing.T) {
+	cmd := createCommandLine(system.DistUpgradeJobType, nil)
+	assert.Contains(t, cmd.Args, "APT::Get::AutomaticRemove::Kernels=true")
+
+	for _, cmdType := range []string{
+		system.InstallJobType,
+		system.PrepareDistUpgradeJobType,
+		system.DownloadJobType,
+	} {
+		cmd := createCommandLine(cmdType, []string{"vim"})
+		assert.NotContains(t, cmd.Args, "APT::Get::AutomaticRemove::Kernels=true", cmdType)
 	}
 }
 
