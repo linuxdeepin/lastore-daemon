@@ -204,6 +204,19 @@ class RealDpkgTest(EnglishGuardTest):
         self.temp = tempfile.TemporaryDirectory(prefix='dpkg-guard-test-')
         self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
+        home = self.directory / 'home'
+        home.mkdir()
+        # --root isolates the package database, but dpkg still reads host hooks.
+        self.sandbox = ['bwrap', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
+                        '--bind', str(self.directory), str(self.directory),
+                        '--tmpfs', '/etc/dpkg', '--setenv', 'HOME', str(home),
+                        '--setenv', 'TMPDIR', str(self.directory), '--']
+        try:
+            subprocess.run(self.sandbox + ['/bin/true'], check=True, capture_output=True, text=True)
+        except OSError as error:
+            self.skipTest(f'bwrap unavailable: {error}')
+        except subprocess.CalledProcessError as error:
+            self.skipTest(f'bwrap isolation unavailable: {error.stderr.strip() or error}')
         self.root = self.directory / 'root'
         db = self.root / 'var/lib/dpkg'
         db.mkdir(parents=True)
@@ -265,7 +278,7 @@ class RealDpkgTest(EnglishGuardTest):
     def test_remove_and_purge_with_residual_config(self):
         config = '/etc/guard-test-desktop.conf'
         self.install(self.build(CORE, version='2.0', conffile=config))
-        subprocess.run(self.base + ['--remove', CORE], check=True, capture_output=True)
+        self.run_dpkg(['--remove', CORE], check=True, capture_output=True)
         status = subprocess.check_output(['dpkg-query', '--admindir=' + str(self.root / 'var/lib/dpkg'),
             '-W', '-f=${db:Status-Status}', CORE], text=True)
         self.assertEqual(status, 'config-files')
@@ -304,12 +317,15 @@ class RealDpkgTest(EnglishGuardTest):
         subprocess.run(['dpkg-deb', '--build', str(directory), str(deb)], check=True, capture_output=True)
         return deb
 
+    def run_dpkg(self, args, **kwargs):
+        return subprocess.run(self.sandbox + self.base + list(map(str, args)), **kwargs)
+
     def install(self, deb):
-        result = subprocess.run(self.base + ['--install', str(deb)], text=True, capture_output=True)
+        result = self.run_dpkg(['--install', deb], text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def run_hook(self, args):
-        return subprocess.run(self.base + [self.hook] + list(map(str, args)), text=True, capture_output=True)
+        return self.run_dpkg([self.hook, *args], text=True, capture_output=True)
 
     def assert_core(self):
         result = subprocess.run(['dpkg-query', '--admindir=' + str(self.root / 'var/lib/dpkg'),
@@ -377,7 +393,7 @@ Debug::NoLocking "true";
 ''')
         marker = self.root / f'usr/share/{CORE}/marker'
         original = marker.read_bytes()
-        result = subprocess.run(['apt-get', '-q', '-y', 'install', str(replacement)],
+        result = subprocess.run(self.sandbox + ['apt-get', '-q', '-y', 'install', str(replacement)],
                                 env=dict(os.environ, APT_CONFIG=str(config), LC_ALL='C'),
                                 capture_output=True, text=True, timeout=30)
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -437,7 +453,7 @@ Debug::NoLocking "true";
 
     def test_pending_and_corrupt_archive(self):
         for action, selection in (('--remove', 'deinstall'), ('--purge', 'purge')):
-            result = subprocess.run(self.base + ['--set-selections'],
+            result = self.run_dpkg(['--set-selections'],
                 input=CORE + ' ' + selection + '\n', text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             result = self.run_hook([action, '--pending'])
@@ -543,8 +559,7 @@ Debug::NoLocking "true";
         self.install(addon)
         safe_addon = addon.rename(self.directory / 'safe-addon.deb')
         conflicting_addon = self.build('addon', f'Conflicts: {CORE}\n')
-        baseline = subprocess.run(self.base + ['-iE', str(conflicting_addon)],
-                                  text=True, capture_output=True)
+        baseline = self.run_dpkg(['-iE', conflicting_addon], text=True, capture_output=True)
         self.assertEqual(baseline.returncode, 0, baseline.stdout + baseline.stderr)
         self.assert_core()
 

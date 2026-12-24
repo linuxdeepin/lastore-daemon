@@ -60,13 +60,11 @@ func TestJobType(t *testing.T) {
 }
 
 func TestIsMajorUpgradeForMode(t *testing.T) {
-	m := &Manager{updatePlatform: updateplatform.NewUpdatePlatformManager(newTestConfig(t), false)}
+	// Security updates return before consulting the update platform.
+	assert.False(t, (&Manager{}).isMajorUpgradeForMode(system.SecurityUpdate))
 
-	// SecurityUpdate has no SystemUpdate bit: returns false without consulting
-	// updatePlatform.
-	assert.False(t, m.isMajorUpgradeForMode(system.SecurityUpdate))
-	// SystemUpdate bit present: consults updatePlatform.IsMajorUpgrade(). With
-	// no targetVersion configured it reports false, but the call path is hit.
+	// A zero-value platform has no target version and reads no host cache.
+	m := &Manager{updatePlatform: &updateplatform.UpdatePlatformManager{}}
 	assert.False(t, m.isMajorUpgradeForMode(system.SystemUpdate))
 	assert.False(t, m.isMajorUpgradeForMode(system.SystemUpdate|system.SecurityUpdate))
 }
