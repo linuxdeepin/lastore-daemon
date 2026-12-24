@@ -127,7 +127,7 @@ msgstr "新しいバージョンが利用可能です"
 
 #: ../src/lastore-daemon/manager_update.go:258
 msgid "New version available! Please go to control-center to check"
-msgstr ""
+msgstr "新しいバージョンが利用可能です。コントロールセンターで確認してください"
 
 #: ../src/lastore-daemon/manager_update.go:316
 msgid "Failed to check for updates. Please check your network."
