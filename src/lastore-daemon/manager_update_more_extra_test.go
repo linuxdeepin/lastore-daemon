@@ -30,6 +30,12 @@ func TestUpdateSourceImmutableAutoRecovery(t *testing.T) {
 	assert.Nil(t, job)
 }
 
+func TestGetUpdateSourceType(t *testing.T) {
+	// 普通模式下检查所有仓库；内网升级模式下仍要刷新内网商店仓库索引。
+	assert.Equal(t, system.AllCheckUpdate, getUpdateSourceType(false))
+	assert.Equal(t, system.SystemUpdate|system.AppStoreIntranetUpdate, getUpdateSourceType(true))
+}
+
 func TestRefreshThrottlingFromPlatformNoNetwork(t *testing.T) {
 	m := &Manager{
 		config:         newTestConfig(t),
