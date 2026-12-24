@@ -211,4 +211,4 @@ msgstr "立即重启"
 #: ../usr/libexec/lastore-daemon/package_guard_policy.py:44
 #, python-format
 msgid "Error: Protected packages, removal blocked: %s"
-msgstr ""
+msgstr "错误: 受保护软件包，已阻止卸载：%s"
