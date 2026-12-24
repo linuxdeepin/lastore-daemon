@@ -17,9 +17,12 @@ import (
 	"syscall"
 )
 
+const PackageGuardDebugEnv = "DEEPIN_LASTORE_PACKAGE_GUARD_DEBUG"
+
 // allowedChildEnvKeys 允许传递给子进程的环境变量白名单
 // 防止恶意环境变量（如 LD_PRELOAD）注入导致提权
 var allowedChildEnvKeys = map[string]bool{
+	PackageGuardDebugEnv: true,
 	// 代理相关
 	"http_proxy":  true,
 	"https_proxy": true,
