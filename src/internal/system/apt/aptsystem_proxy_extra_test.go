@@ -55,6 +55,33 @@ func TestAPTSystemInstallExtra(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+func TestDistUpgradePackageGuardDebug(t *testing.T) {
+	for _, mode := range []string{"apt-get", "deepin-immutable-ctl"} {
+		t.Run(mode, func(t *testing.T) {
+			backend := newNoopAPTSystem(t)
+			backend.IncrementalUpdate = mode == "deepin-immutable-ctl"
+			t.Setenv(system.PackageGuardDebugEnv, "0")
+			output := filepath.Join(t.TempDir(), "debug")
+			script := "case $1 in check|-s) exit 0;; esac\n" +
+				"printenv DEEPIN_LASTORE_PACKAGE_GUARD_DEBUG > '" + output + "'\n"
+			if backend.IncrementalUpdate {
+				original := DeepinImmutableCtlPath
+				DeepinImmutableCtlPath = writeScriptBin(t, mode, script)
+				t.Cleanup(func() { DeepinImmutableCtlPath = original })
+			} else {
+				prependFakeBin(t, mode, script)
+			}
+			environ := map[string]string{system.PackageGuardDebugEnv: "0"}
+			require.NoError(t, backend.DistUpgrade("guard-test", nil, environ, nil))
+			require.Eventually(t, func() bool {
+				data, err := os.ReadFile(output)
+				return err == nil && string(data) == "1\n" && backend.FindCMD("guard-test") == nil
+			}, 5*time.Second, 10*time.Millisecond)
+			assert.Equal(t, map[string]string{system.PackageGuardDebugEnv: "0"}, environ)
+		})
+	}
+}
+
 func TestAPTSystemDistUpgradeExtra(t *testing.T) {
 	p := newNoopAPTSystem(t)
 	err := p.DistUpgrade("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{})
