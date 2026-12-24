@@ -2,12 +2,19 @@
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 
 from package_guard_policy import (
-    EXIT_PROTECTED_PACKAGE, POLICY_DIRECTORY, load_package_lists, print_refusal, protection_enabled,
+    EXIT_PROTECTED_PACKAGE, POLICY_DIRECTORY, load_package_sources, print_refusal, protection_enabled,
 )
+
+
+class ProtectedPackages(set):
+    def __init__(self, packages=(), sources=None):
+        super().__init__(packages)
+        self.sources = {package: list(paths) for package, paths in (sources or {}).items()}
 
 
 def load_protected_packages(policy_directory=POLICY_DIRECTORY):
@@ -15,8 +22,40 @@ def load_protected_packages(policy_directory=POLICY_DIRECTORY):
         print(f"dpkg-package-guard: warning: {path}: {reason}", file=sys.stderr)
 
     if not protection_enabled(warn):
-        return set()
-    return load_package_lists(policy_directory, warn)
+        return ProtectedPackages()
+    sources = load_package_sources(policy_directory, warn)
+    return ProtectedPackages(sources, sources)
+
+
+def add_detail(details, protected, package, message):
+    paths = getattr(protected, "sources", {}).get(package, ())
+    if paths:
+        message += "\nProtection policy: " + ", ".join(map(repr, paths))
+    details.append(message)
+
+
+def _format_relation(name, qualifier, operator, required):
+    relation = name
+    if qualifier:
+        relation += ":" + qualifier
+    if operator:
+        relation += f" ({operator} {required})"
+    return relation
+
+
+def _versions_list(versions):
+    return ",".join(sorted("unversioned" if version is None else version for version in versions))
+
+
+def _matching_versions(versions, operator, required):
+    if operator is None:
+        return list(versions)
+    return [version for version in versions
+            if version is not None and version_matches(version, operator, required)]
+
+
+def _format_records(package, records):
+    return ",".join(f"{package}:{arch or '?'}={status}" for arch, status in records)
 
 
 MAX_PARENT_DEPTH = 16
@@ -66,6 +105,7 @@ def operation_context(argv, strict=False):
     admindir = os.environ.get("DPKG_ADMINDIR", "/var/lib/dpkg")
     pending = False
     recursive = False
+    selected_only = False
     operands = []
     value_options = {
         "--admindir", "--root", "--instdir", "--log", "--status-fd", "--abort-after",
@@ -99,6 +139,8 @@ def operation_context(argv, strict=False):
             pending = True
         elif arg == "--recursive":
             recursive = True
+        elif arg == "--selected-only":
+            selected_only = True
         elif arg.startswith("-") and not arg.startswith("--"):
             shorts = arg[1:]
             if shorts.startswith("D"):
@@ -109,22 +151,23 @@ def operation_context(argv, strict=False):
             elif set(shorts) <= set("irPaROBEG"):
                 pending = pending or "a" in shorts
                 recursive = recursive or "R" in shorts
+                selected_only = selected_only or "O" in shorts
             elif strict:
                 raise ValueError("unsupported option: " + arg)
         elif arg not in {
             "--remove", "--purge", "--install", "--unpack",
             "--no-act", "--dry-run", "--simulate", "--no-triggers", "--triggers",
-            "--no-pager", "--selected-only", "--skip-same-version",
+            "--no-pager", "--skip-same-version",
             "--auto-deconfigure", "--no-debsig", "--robot",
         } and not arg.startswith(("--force-", "--refuse-", "--no-force-")):
             if strict:
                 raise ValueError("unsupported option: " + arg)
         index += 1
-    return admindir, pending, recursive, operands
+    return admindir, pending, recursive, selected_only, operands
 
 
 def removal_context(argv):
-    admindir, pending, _, operands = operation_context(argv)
+    admindir, pending, _, _, operands = operation_context(argv)
     return admindir, pending, operands
 
 
@@ -132,7 +175,7 @@ def removal_eligible(action, status):
     return status != "not-installed" and (action != "remove" or status != "config-files")
 
 
-def pending_removals(action, admindir, protected, blocked):
+def pending_removals(action, admindir, protected, blocked, details=None):
     # Pending operations select targets from dpkg's database, not from argv.
     result = subprocess.run(
         ["/usr/bin/dpkg-query", "--admindir=" + admindir, "-W",
@@ -141,25 +184,30 @@ def pending_removals(action, admindir, protected, blocked):
     )
     selections = {"deinstall", "purge"} if action == "remove" else {"purge"}
     for line in result.stdout.splitlines():
-        package, want, status = line.split("\t")
-        package = package.split(":", 1)[0]
+        binary, want, status = line.split("\t")
+        package = binary.split(":", 1)[0]
         if package in protected and want in selections and removal_eligible(action, status):
             blocked.add(package)
+            if details is not None:
+                add_detail(details, protected, package,
+                           f"dpkg selected {binary} for {want} in a pending operation. "
+                           f"Its current status is {status}.")
     return blocked
 
 
-def protected_removals(action, argv, protected, blocked=None):
+def protected_removals(action, argv, protected, blocked=None, details=None):
     if action not in {"remove", "purge"} or not argv:
         return set()
     admindir, pending, operands = removal_context(argv)
     if pending:
-        return pending_removals(action, admindir, protected, set() if blocked is None else blocked)
+        return pending_removals(action, admindir, protected,
+                                set() if blocked is None else blocked, details)
     if not operands:
         raise ValueError("cannot determine removal targets")
-    return explicit_removals(action, admindir, operands, protected)
+    return explicit_removals(action, admindir, operands, protected, details)
 
 
-def explicit_removals(action, admindir, operands, protected):
+def explicit_removals(action, admindir, operands, protected, details=None):
     targets = {operand.partition(":") for operand in operands
                if operand.split(":", 1)[0] in protected}
     if not targets:
@@ -178,12 +226,22 @@ def explicit_removals(action, admindir, operands, protected):
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"dpkg-package-guard: warning: cannot query explicit removal targets: {error}; "
               "falling back to package-name protection", file=sys.stderr)
+        if details is not None:
+            for package, separator, architecture in sorted(targets):
+                target = package + (":" + architecture if separator else "")
+                add_detail(details, protected, package,
+                           f"The status of {target!r} could not be verified. "
+                           f"Protection applies to the package name {package} across all architectures.")
         return {package for package, _, _ in targets}
 
     blocked = set()
-    for package, separator, architecture in targets:
+    for package, separator, architecture in sorted(targets):
+        target = package + (":" + architecture if separator else "")
         if separator and not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9-]*", architecture):
             blocked.add(package)
+            if details is not None:
+                add_detail(details, protected, package,
+                           f"The requested target {target!r} has an invalid architecture qualifier.")
             continue
         matches = [(arch, status) for arch, status in records.get(package, ())
                    if not separator or not arch or arch == architecture]
@@ -191,6 +249,16 @@ def explicit_removals(action, admindir, operands, protected):
             continue
         if len(matches) != 1 or not matches[0][0] or removal_eligible(action, matches[0][1]):
             blocked.add(package)
+            if details is not None:
+                if len(matches) > 1:
+                    reason = f"Multiple dpkg records match this target: {_format_records(package, matches)}."
+                elif not matches[0][0]:
+                    reason = f"The dpkg record has status {matches[0][1]} and no architecture."
+                elif matches[0][1] == "config-files":
+                    reason = "Purging it would delete the remaining configuration files."
+                else:
+                    reason = f"The current status of {package}:{matches[0][0]} is {matches[0][1]}."
+                add_detail(details, protected, package, f"dpkg was asked to {action} {target!r}. {reason}")
     return blocked
 
 
@@ -257,13 +325,8 @@ def installed_protected(admindir, protected):
         # Consume each expected record once and reject inconsistent snapshots.
         if len(status) != 3 or expected.pop((package, architecture), None) != (version, status[-1]):
             raise ValueError("unexpected, duplicate or changed dpkg status record: " + identity)
-        provides = {}
-        for name, _, operator, provided_version in package_relations(
-                fields.get("provides", ""), f"Provides for {identity}"):
-            # dpkg matches unversioned aliases and exact provided versions.
-            if operator in (None, "="):
-                provides.setdefault(name, set()).add(provided_version)
-        installed.append((package, architecture, version, provides))
+        provides = provided_versions(fields, identity)
+        installed.append((package, architecture, version, status[-1], provides))
     if expected:
         missing = ", ".join(f"{package}:{architecture}" for package, architecture in expected)
         raise ValueError("missing dpkg status record(s): " + missing)
@@ -301,8 +364,95 @@ def version_matches(version, operator, required):
     return result.returncode == 0
 
 
-def installation_conflicts(argv, protected, blocked=None):
-    admindir, pending, recursive, operands = operation_context(argv, strict=True)
+def provided_versions(fields, identity):
+    provides = {}
+    for name, _, operator, version in package_relations(fields.get("provides", ""), f"Provides for {identity}"):
+        if operator in (None, "="):
+            provides.setdefault(name, set()).add(version)
+    return provides
+
+
+def read_batch(archives, protected):
+    records = []
+    incoming = {}
+    failure = None
+    for archive in archives:
+        path = archive.absolute()
+        try:
+            fields = control_fields(path)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            failure = failure or error
+            continue
+        identity = fields["package"], fields["architecture"]
+        version = fields.get("version")
+        if not version:
+            failure = failure or ValueError(f"missing Version: {path}")
+        elif identity[0] in protected:
+            try:
+                provides = provided_versions(fields, path)
+            except ValueError as error:
+                failure = failure or error
+                provides = {}
+            incoming.setdefault(identity, []).append((version, provides, path))
+
+        # Intentionally ignore Replaces.
+        #
+        # Replaces is a normal Debian packaging mechanism used for package
+        # splits, merges, and file ownership transfers during upgrades.
+        # Blocking it based solely on the protected package list can prevent
+        # legitimate distribution upgrades.
+        #
+        # A protected package list cannot provide comprehensive protection
+        # against malicious file replacements, since equally important packages
+        # outside the list remain unprotected.
+        #
+        # Replaces alone may even cause dpkg to remove a package when all of
+        # its files have been taken over. This is an accepted trade-off.
+        # The package guard is intended to prevent accidental package removal
+        # and conflicting installations, not to enforce file ownership or
+        # defend against malicious packages.
+        #
+        # Check Conflicts independently, regardless of whether the incoming
+        # package also declares Replaces.
+        try:
+            conflicts = package_relations(fields.get("conflicts", ""), "Conflicts")
+        except ValueError as error:
+            failure = failure or ValueError(f"{path}: {error}")
+            continue
+        if conflicts:
+            records.append((path, fields, conflicts))
+    return records, incoming, failure
+
+
+def upgrade_block_reason(identity, version, versions, selected_only, failure):
+    if failure:
+        return "The guard could not read all package metadata for this operation."
+    if selected_only:
+        return "With --selected-only, dpkg may skip the upgrade."
+    if not versions:
+        return f"This dpkg operation includes no upgrade of {identity}."
+    if len(versions) > 1:
+        return f"This operation includes multiple versions of {identity}: {_versions_list(versions)}."
+    target = next(iter(versions))
+    try:
+        checked_output(["/usr/bin/dpkg", "--validate-version", target])
+        if not version_matches(target, ">>", version):
+            return f"The requested version {target} is not newer than {version}."
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        print(f"dpkg-package-guard: warning: cannot verify upgrade of {identity}: {error}", file=sys.stderr)
+        return f"The guard could not verify the requested version {target!r}."
+    return None
+
+
+def conflict_match(direct, version, provides, name, operator, required):
+    # dpkg can match Conflicts: virt:amd64 (= 3) against Provides: virt:arm64 (= 3).
+    # Compare the provided version without applying the real package's architecture filter.
+    aliases = _matching_versions(provides.get(name, ()), operator, required)
+    return bool(aliases) or (direct and version_matches(version, operator, required)), aliases
+
+
+def installation_conflicts(argv, protected, blocked=None, details=None):
+    admindir, pending, recursive, selected_only, operands = operation_context(argv, strict=True)
     if pending or not operands:
         raise ValueError("cannot determine installation archives")
     archives = []
@@ -321,55 +471,64 @@ def installation_conflicts(argv, protected, blocked=None):
             archives.append(path)
     if not archives:
         raise ValueError("no installation archives found")
-    installed = installed_protected(admindir, protected)
+    installed = {(package, architecture): (version, status, provides)
+                 for package, architecture, version, status, provides in installed_protected(admindir, protected)}
     if blocked is None:
         blocked = set()
     native_architecture = None
-    for archive in archives:
-        # Absolute paths also prevent a filename beginning with '-' being an option.
-        fields = control_fields(archive.absolute())
-        for name, qualifier, operator, required in package_relations(fields.get("conflicts", ""), "Conflicts"):
-            for package, architecture, version, provides in installed:
-                # Same binary package upgrades are not replacement removals.
+    records, incoming, failure = read_batch(archives, protected)
+    instances = dict.fromkeys((*installed, *incoming))
+    for archive, fields, conflicts in records:
+        source = f"{fields['package']}:{fields['architecture']} ({fields.get('version') or 'unknown version'})"
+        for name, qualifier, operator, required in conflicts:
+            relation = _format_relation(name, qualifier, operator, required)
+            for package, architecture in instances:
                 if fields["package"] == package and fields["architecture"] == architecture:
                     continue
-                # A virtual match uses the declared Provides version. Do not
-                # apply the real-name architecture filter to virtual conflicts:
-                # dpkg can act on those conflicts even with a qualifier.
-                versions = provides.get(name, set())
-                if name == package:
-                    direct_qualifier = qualifier
-                    if qualifier == "native":
-                        if native_architecture is None:
-                            native_architecture = checked_output([
-                                "/usr/bin/dpkg", "--admindir=" + admindir, "--print-architecture",
-                            ]).strip()
-                            if not native_architecture:
-                                raise ValueError("cannot determine native architecture")
-                        direct_qualifier = native_architecture
-                    if direct_qualifier in (None, "any", architecture):
-                        versions = versions | {version}
-                # An unversioned alias cannot satisfy a version constraint.
-                if any(operator is None or (candidate is not None and version_matches(candidate, operator, required))
-                       for candidate in versions):
-                    blocked.add(package)
-        for name, qualifier, operator, required in package_relations(fields.get("replaces", ""), "Replaces"):
-            for package, architecture, version, _ in installed:
-                if name != package or (fields["package"] == package and fields["architecture"] == architecture):
-                    continue
-                if qualifier not in (None, "any"):
-                    if "all" in (qualifier, architecture) and native_architecture is None:
+                direct_qualifier = qualifier
+                if name == package and qualifier == "native":
+                    if native_architecture is None:
                         native_architecture = checked_output([
                             "/usr/bin/dpkg", "--admindir=" + admindir, "--print-architecture",
                         ]).strip()
                         if not native_architecture:
                             raise ValueError("cannot determine native architecture")
-                    target_arch = native_architecture if architecture == "all" else architecture
-                    relation_arch = native_architecture if qualifier == "all" else qualifier
-                    if target_arch != relation_arch:
-                        continue
-                if version_matches(version, operator, required):
-                    blocked.add(package)
+                    direct_qualifier = native_architecture
+                direct = name == package and direct_qualifier in (None, "any", architecture)
+                version, status, provides = installed.get((package, architecture), (None, None, {}))
+                current, aliases = (False, ()) if version is None else conflict_match(
+                    direct, version, provides, name, operator, required)
+                candidates = incoming.get((package, architecture), ())
+                identity = f"{package}:{architecture}"
+                reasons = []
+                for target, target_provides, path in candidates:
+                    match, target_aliases = conflict_match(direct, target, target_provides, name, operator, required)
+                    if match:
+                        reason = f"The requested version {target} conflicts with {fields['package']}."
+                        if target_aliases:
+                            reason += f" It provides {name} ({_versions_list(target_aliases)})."
+                        reasons.append(f"{reason}\nTarget archive: {str(path)!r}")
+                if current and not reasons:
+                    versions = {target for target, _, _ in candidates}
+                    reason = upgrade_block_reason(identity, version, versions, selected_only, failure)
+                    if reason:
+                        reasons.append(reason)
+                if not reasons:
+                    continue
+                blocked.add(package)
+                if details is not None:
+                    message = f"{source} declares Conflicts: {relation}.\n"
+                    if version is None:
+                        message += f"The protected package {identity} is not installed."
+                    else:
+                        message += f"The protected package {identity} is at version {version} (status: {status}). "
+                        message += "This version matches the conflict." if current else "This version is not affected."
+                        if aliases:
+                            message += f" It provides {name} ({_versions_list(aliases)})."
+                    message += "\n" + "\n".join(reasons)
+                    add_detail(details, protected, package, f"{message}\nArchive: {str(archive)!r}")
+    if failure:
+        raise failure
     return blocked
 
 
@@ -379,6 +538,7 @@ def main(policy_directory=POLICY_DIRECTORY):
         return 0
 
     blocked = set()
+    details = [] if os.environ.get("DEEPIN_LASTORE_PACKAGE_GUARD_DEBUG") == "1" else None
     try:
         protected = load_protected_packages(policy_directory)
         if not protected:
@@ -387,9 +547,9 @@ def main(policy_directory=POLICY_DIRECTORY):
         if argv is None:
             raise ValueError("cannot determine dpkg arguments")
         if action in {"install", "unpack"}:
-            installation_conflicts(argv, protected, blocked)
+            installation_conflicts(argv, protected, blocked, details)
         else:
-            blocked.update(protected_removals(action, argv, protected, blocked))
+            blocked.update(protected_removals(action, argv, protected, blocked, details))
     except Exception as error:
         detail = str(error)
         if isinstance(error, subprocess.CalledProcessError) and error.stderr:
@@ -401,7 +561,12 @@ def main(policy_directory=POLICY_DIRECTORY):
                    else "protection skipped for this invocation")
         print(f"dpkg-package-guard: warning: cannot check {action}: {detail}; {outcome}", file=sys.stderr)
     if blocked:
-        print_refusal(blocked)
+        diagnostics = []
+        if details:
+            diagnostics.append(f"dpkg-package-guard: Blocked dpkg --{action} to protect {', '.join(sorted(blocked))}.")
+            diagnostics.extend(sorted(set(details)))
+            diagnostics.append(f"Command: {shlex.join(argv)!r}\nDatabase: {operation_context(argv)[0]!r}")
+        print_refusal(blocked, diagnostics)
         return EXIT_PROTECTED_PACKAGE
     return 0
 

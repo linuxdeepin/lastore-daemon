@@ -470,6 +470,12 @@ func (p *APTSystem) DistUpgrade(jobId string, packages []string, environ map[str
 		}
 	}
 
+	upgradeEnv := make(map[string]string, len(environ)+2)
+	for key, value := range environ {
+		upgradeEnv[key] = value
+	}
+	upgradeEnv[system.PackageGuardDebugEnv] = "1"
+
 	if p.IncrementalUpdate {
 		logger.Info("incremental update")
 		var cmdArgs []string
@@ -486,17 +492,17 @@ func (p *APTSystem) DistUpgrade(jobId string, packages []string, environ map[str
 				aptSourceListKey, aptSourceList,
 				aptSourcePartsKey, aptSourceParts)
 		}
-		environ["DEEPIN_IMMUTABLE_UPGRADE_APT_OPTION"] = upgradeArgString
+		upgradeEnv["DEEPIN_IMMUTABLE_UPGRADE_APT_OPTION"] = upgradeArgString
 		logger.Info("DistUpgrade set env DEEPIN_IMMUTABLE_UPGRADE_APT_OPTION:", upgradeArgString)
 
 		c := newAPTCommand(p, jobId, system.IncrementalUpdateJobType, p.Indicator, p.DeliveryIndicator, cmdArgs)
-		c.SetEnv(environ)
+		c.SetEnv(upgradeEnv)
 		return c.Start()
 	}
 
 	c := newAPTCommand(p, jobId, system.DistUpgradeJobType, p.Indicator, p.DeliveryIndicator, append(OptionToArgs(args), packages...))
-	environ["IMMUTABLE_DISABLE_REMOUNT"] = "false"
-	c.SetEnv(environ)
+	upgradeEnv["IMMUTABLE_DISABLE_REMOUNT"] = "false"
+	c.SetEnv(upgradeEnv)
 	return safeStart(c)
 }
 

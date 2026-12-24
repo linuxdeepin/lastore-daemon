@@ -1,7 +1,7 @@
 # Package guard
 
 This package installs APT and dpkg hooks that protect selected package names
-from removal and replacement operations.
+from accidental removal and conflicting installations.
 
 The hooks read regular `*.list` files in `/etc/deepin/package-guard/protected-packages.d/`
 without recursing or following symlinks. Each file is Base64-encoded UTF-8 with
@@ -45,18 +45,38 @@ if the guard has found no match. A match returns exit status `42` internally.
 The shared entry point warns and lets the operation proceed on any other
 unexpected nonzero status.
 
-For dpkg install and unpack operations, including those initiated by APT, the guard checks `Conflicts`
-against both the real names of protected installed packages and the virtual
-names listed in their `Provides` fields. Versioned virtual conflicts match the
-provided version, not the provider package's own version. The rejection
-message lists the names of the protected packages matched by the guard.
+For dpkg install and unpack operations, including those initiated by APT, the
+hook checks `Conflicts` against installed protected instances and all protected
+candidates in this dpkg invocation, including packages being installed for the
+first time. It checks
+both real names and virtual names from each version's own `Provides` field.
+Versioned virtual conflicts use the provided version, not the package version.
 
-For install and unpack operations, including those initiated by APT, the dpkg
-guard also rejects `Replaces` matching the real name, version, and architecture
-of an installed protected package. It does not match virtual names or block
-same-package, same-architecture upgrades on this basis. This check is
-conservative: it blocks the matching relation without inspecting file overlap,
-so legitimate partial file migrations can also be blocked.
+A conflict with any candidate blocks the operation, including a downgrade or
+reinstall. A conflict with only the installed version is allowed if the batch
+contains exactly one distinct, valid, strictly newer version of that instance
+that resolves the conflict. For example, `Conflicts: example (<< 2)` permits
+an upgrade from 1 to 2 in the same invocation. Archives in a cache or a later
+invocation do not count. Incomplete metadata or `--selected-only` disables
+this exception. The guard's decision is independent of archive order, but
+dpkg may still fail or remove the old package before installing the new one.
+An interrupted upgrade can therefore leave the package missing.
+
+The hook intentionally ignores `Replaces`, even alongside `Conflicts`.
+Debian packages use it for splits, merges, and file ownership transfers.
+Blocking these transitions based on a protected package list can prevent
+legitimate upgrades without protecting equally important unlisted packages
+from malicious file replacements. If another package takes over every file,
+dpkg can drop the original package even without an explicit removal. This
+is an accepted risk: the guard aims to prevent accidental removals and
+conflicting installations, not to enforce file ownership or defend against
+malicious packages.
+
+The dpkg hook prints a localized refusal to stderr. Set
+`DEEPIN_LASTORE_PACKAGE_GUARD_DEBUG=1` to append English explanations,
+matching package versions, archive and policy paths, the command and the
+database directory. Lastore enables this for both regular and immutable
+system upgrades. Check failures always produce warnings.
 
 The guard accepts `-E` (`--skip-same-version`) but still checks every archive.
 A conflict with a protected package blocks the entire command even if dpkg
