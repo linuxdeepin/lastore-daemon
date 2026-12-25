@@ -36,7 +36,7 @@ class GuardTest(EnglishGuardTest):
         with patch.dict(os.environ, {'DPKG_ADMINDIR': '/env/db'}):
             self.assertEqual(guard.operation_context(['dpkg', '-iR', '--root=/tmp/root',
                 '--admindir', '/tmp/db', '--log', '/tmp/log', '--', 'a b'], True),
-                ('/tmp/db', False, True, ['a b']))
+                ('/tmp/db', False, True, False, ['a b']))
             self.assertEqual(guard.removal_context(['dpkg', '-Pa']), ('/env/db', True, []))
             self.assertEqual(guard.operation_context(['dpkg', '--admindir=/tmp/db',
                 '--root', '/tmp/root', '--instdir=/other', '-i', 'a.deb'], True)[0],
@@ -173,8 +173,9 @@ class GuardTest(EnglishGuardTest):
         protected = {CORE, 'guard-peer', 'guard-removed', 'guard-missing'}
         with patch.object(guard, 'checked_output', side_effect=[enumeration, core_status + '\n' + peers]) as query:
             self.assertEqual(guard.installed_protected('/tmp/db', protected), [
-                (CORE, 'all', '1.0', {VIRTUAL: {None}, 'another-virtual': {'3.0'}}),
-                ('guard-peer', 'amd64', '2.0', {}), ('guard-peer', 'arm64', '2.0', {}),
+                (CORE, 'all', '1.0', 'unpacked', {VIRTUAL: {None}, 'another-virtual': {'3.0'}}),
+                ('guard-peer', 'amd64', '2.0', 'installed', {}),
+                ('guard-peer', 'arm64', '2.0', 'installed', {}),
             ])
             self.assertEqual(query.call_count, 2)
             query.assert_called_with(['/usr/bin/dpkg-query', '--admindir=/tmp/db', '-s', '--',
@@ -196,6 +197,173 @@ class GuardTest(EnglishGuardTest):
         with patch.object(guard, 'checked_output', side_effect=[enumeration, failure]), \
              self.assertRaises(subprocess.CalledProcessError):
             guard.installed_protected('/tmp/db', protected)
+
+    def test_refusal_debug_switch(self):
+        policy = '/etc/deepin/package-guard/protected-packages.d/default.list'
+        protected = guard.ProtectedPackages({CORE}, {CORE: [policy]})
+        argv = ['dpkg', '--admindir=/tmp/db', '--remove', CORE + ':amd64']
+        for debug in (None, '', '0', 'true', '01', '1'):
+            env = {'DPKG_HOOK_ACTION': 'remove', 'DEEPIN_LASTORE_LANG': 'en_US'}
+            if debug is not None:
+                env['DEEPIN_LASTORE_PACKAGE_GUARD_DEBUG'] = debug
+            with self.subTest(debug=debug), patch.dict(os.environ, env, clear=True), \
+                 patch.object(guard, 'load_protected_packages', return_value=protected), \
+                 patch.object(guard, 'find_dpkg_argv', return_value=argv), \
+                 patch.object(guard, 'checked_output', return_value=f'{CORE}\tamd64\tinstalled\n'), \
+                 redirect_stderr(io.StringIO()) as stderr:
+                self.assertEqual(guard.main(), guard.EXIT_PROTECTED_PACKAGE)
+                headline = f'Error: Protected packages, removal blocked: {CORE}\n'
+                if debug != '1':
+                    self.assertEqual(stderr.getvalue(), headline)
+                    continue
+                self.assertTrue(stderr.getvalue().startswith(headline))
+                for field in ('Blocked dpkg --remove', 'Database: ', '/tmp/db', 'Command: ',
+                              f'The current status of {CORE}:amd64 is installed.', policy):
+                    self.assertIn(field, stderr.getvalue())
+
+    def test_detailed_removal_reasons(self):
+        cases = (
+            ('remove', CORE, f'{CORE}\tamd64\tinstalled\n{CORE}\tarm64\tinstalled\n',
+             f'Multiple dpkg records match this target: {CORE}:amd64=installed,{CORE}:arm64=installed'),
+            ('remove', CORE + ':bad_arch', '', 'invalid architecture qualifier'),
+            ('remove', CORE, f'{CORE}\t\tinstalled\n', 'no architecture'),
+            ('purge', CORE + ':arm64', f'{CORE}\tarm64\tconfig-files\n', 'remaining configuration files'),
+            ('remove', CORE, 'malformed', 'across all architectures'),
+        )
+        for action, target, output, expected in cases:
+            details = []
+            with self.subTest(target=target), patch.object(guard, 'checked_output', return_value=output), \
+                 redirect_stderr(io.StringIO()):
+                self.assertEqual(guard.explicit_removals(action, '/tmp/db', [target], {CORE}, details), {CORE})
+                self.assertIn(target, details[0])
+                self.assertIn(expected, details[0])
+        details = []
+        result = subprocess.CompletedProcess(['dpkg-query'], 0, f'{CORE}:amd64\tpurge\tconfig-files\n', '')
+        with patch.object(guard.subprocess, 'run', return_value=result):
+            self.assertEqual(guard.pending_removals('purge', '/tmp/db', {CORE}, set(), details), {CORE})
+            self.assertIn(f'{CORE}:amd64 for purge', details[0])
+            self.assertIn('config-files', details[0])
+
+    def test_file_manager_split_does_not_require_an_upgrade(self):
+        manager = 'dde-file-manager'
+        installed = [(manager, 'amd64', '6.6.4-1', 'installed', {})]
+        index = dict(package='deepin-anything-index', architecture='amd64', version='7.1.1',
+                     replaces='dde-file-manager (<< 6.6.7)')
+        upgrade = dict(package=manager, architecture='amd64', version='6.6.7')
+        for records in ([index], [index, upgrade], [upgrade, index]):
+            argv = ['dpkg', '--unpack', *(item['package'] + '.deb' for item in records)]
+            details = []
+            with self.subTest(records=records), \
+                 patch.object(guard, 'installed_protected', return_value=installed), \
+                 patch.object(guard, 'control_fields', side_effect=records):
+                self.assertEqual(guard.installation_conflicts(argv, {manager}, details=details), set())
+                self.assertEqual(details, [])
+
+    def test_batch_conflict_rules(self):
+        installed = [(CORE, 'amd64', '1.0', 'installed', {VIRTUAL: {'3.0'}})]
+        old = f'{CORE} (<< 2.0)'
+        new = f'{CORE} (>= 2.0)'
+        for versions, arch, conflict, provides, options, blocked in (
+                ([], 'amd64', old, '', [], True),
+                (['2.0'], 'amd64', old, '', [], False),
+                (['2.0'], 'amd64', new, '', [], True),
+                (['2.0'], 'amd64', f'{CORE} (>= 1.0)', '', [], True),
+                (['2.0'], 'amd64', CORE, '', [], True),
+                (['2.0'], 'amd64', f'{CORE} (<< 1.0)', '', [], False),
+                (['2.0', '2.0'], 'amd64', old, '', ['-E'], False),
+                (['2.0', '3.0'], 'amd64', old, '', [], True),
+                (['2.0', '3.0'], 'amd64', f'{CORE} (= 3.0)', '', [], True),
+                (['2.0'], 'amd64', old, '', ['--selected-only'], True),
+                (['2.0'], 'amd64', old, '', ['-O'], True),
+                (['2.0'], 'arm64', old, '', [], True),
+                (['2.0'], 'all', old, '', [], True),
+                (['2.0'], 'arm64', new, '', [], True),
+                (['2.0'], 'amd64', f'{CORE}:arm64 (>= 2.0)', '', [], False),
+                (['2.0'], 'amd64', f'{CORE}:amd64 (>= 2.0)', '', [], True),
+                (['2.0~beta1'], 'amd64', old, '', [], True),
+                (['2.0-1'], 'amd64', old, '', [], False),
+                (['1:1.0'], 'amd64', old, '', [], False),
+                (['0.9'], 'amd64', f'{CORE} (= 1.0)', '', [], True),
+                (['0.9'], 'amd64', f'{CORE} (= 0.9)', '', [], True),
+                (['1.0'], 'amd64', 'new-alias', 'new-alias', [], True),
+                (['1.0'], 'amd64', VIRTUAL, '', [], True),
+                (['2.0'], 'amd64', VIRTUAL, '', [], False),
+                (['2.0'], 'amd64', VIRTUAL, VIRTUAL, [], True),
+                (['2.0'], 'amd64', 'new-alias', 'new-alias', [], True),
+                (['2.0'], 'amd64', 'new-alias (= 2.0)', 'new-alias', [], False),
+                (['2.0'], 'amd64', f'{VIRTUAL} (= 3.0)', f'{VIRTUAL} (= 4.0)', [], False),
+                (['2.0'], 'amd64', f'{VIRTUAL} (= 4.0)', f'{VIRTUAL} (= 4.0)', [], True)):
+            targets = [dict(package=CORE, architecture=arch, version=version, provides=provides)
+                       for version in versions]
+            for replaces in ('', conflict):
+                peer = dict(package='peer', architecture='amd64', version='1', conflicts=conflict, replaces=replaces)
+                for records in ([peer, *targets], [*targets, peer]):
+                    argv = ['dpkg', '-i', *options, *(f'{number}.deb' for number in range(len(records)))]
+                    details = []
+                    with self.subTest(records=records, options=options), \
+                         patch.object(guard, 'installed_protected', return_value=installed), \
+                         patch.object(guard, 'control_fields', side_effect=records) as read:
+                        result = guard.installation_conflicts(argv, {CORE}, details=details)
+                        self.assertEqual(result, {CORE} if blocked else set())
+                        self.assertEqual(read.call_count, len(records))
+                        if blocked:
+                            self.assertIn('declares Conflicts: ' + conflict, details[0])
+                            self.assertNotIn('Replaces', details[0])
+                            if VIRTUAL in conflict:
+                                self.assertIn('provides ' + VIRTUAL, details[0])
+                        else:
+                            self.assertEqual(details, [])
+
+    def test_conflicts_against_new_protected_instance(self):
+        candidate = dict(package=CORE, architecture='amd64', version='2.0', provides=f'{VIRTUAL} (= 3.0)')
+        for conflict, blocked in ((f'{CORE}:amd64 (= 2.0)', True),
+                                  (f'{CORE}:arm64 (= 2.0)', False),
+                                  (f'{VIRTUAL} (= 3.0)', True),
+                                  (f'{VIRTUAL} (= 2.0)', False), ('', False)):
+            peer = dict(package='peer', architecture='amd64', version='1.0',
+                        conflicts=conflict, replaces=CORE)
+            for archives in ([peer, candidate], [candidate, peer], [peer]):
+                argv = ['dpkg', '-i', *(archive['package'] + '.deb' for archive in archives)]
+                expected = {CORE} if blocked and len(archives) == 2 else set()
+                with self.subTest(conflict=conflict, argv=argv), \
+                     patch.object(guard, 'installed_protected', return_value=[]), \
+                     patch.object(guard, 'control_fields', side_effect=archives):
+                    self.assertEqual(guard.installation_conflicts(argv, {CORE}), expected)
+
+    def test_conflicts_declared_by_protected_upgrade(self):
+        other = 'guard-other'
+        installed = [(name, 'amd64', '1.0', 'installed', {}) for name in (CORE, other)]
+        peer = dict(package='peer', architecture='amd64', version='1', conflicts=f'{CORE} (<< 2.0)')
+        target = dict(package=other, architecture='amd64', version='2.0')
+        for conflict, expected in (('unrelated (<< 2.0)', set()), (f'{CORE} (= 2.0)', set()),
+                                   (f'{other} (= 2.0)', {other})):
+            upgrade = dict(package=CORE, architecture='amd64', version='2.0', conflicts=conflict)
+            for records in ([peer, upgrade, target], [target, upgrade, peer]):
+                argv = ['dpkg', '--unpack', *(item['package'] + '.deb' for item in records)]
+                with self.subTest(conflict=conflict, argv=argv), \
+                     patch.object(guard, 'installed_protected', return_value=installed), \
+                     patch.object(guard, 'control_fields', side_effect=records):
+                    self.assertEqual(guard.installation_conflicts(argv, {CORE, other}), expected)
+
+    def test_incomplete_batch_keeps_conflict(self):
+        installed = [(CORE, 'amd64', '1', 'installed', {})]
+        replacement = dict(package='index', architecture='amd64', version='1', conflicts=f'{CORE} (<< 2)')
+        upgrade = dict(package=CORE, architecture='amd64', version='2')
+        for failure in (ValueError('bad archive'), dict(upgrade, version=''), dict(upgrade, version='bad'),
+                        dict(upgrade, provides='bad | alias'), dict(upgrade, conflicts='invalid | relation')):
+            records = [failure, replacement] if isinstance(failure, dict) else [failure, replacement, upgrade]
+            argv = ['dpkg', '-i', *[f'{number}.deb' for number in range(len(records))]]
+            with self.subTest(failure=failure), patch.dict(os.environ, {'DPKG_HOOK_ACTION': 'install'}), \
+                 patch.object(guard, 'find_dpkg_argv', return_value=argv), \
+                 patch.object(guard, 'load_protected_packages', return_value={CORE}), \
+                 patch.object(guard, 'installed_protected', return_value=installed), \
+                 patch.object(guard, 'control_fields', side_effect=records), redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(guard.main(), guard.EXIT_PROTECTED_PACKAGE)
+                self.assertIn('warning:', error.getvalue())
+        with patch.object(guard, 'version_matches', side_effect=OSError('comparison failed')), \
+             redirect_stderr(io.StringIO()) as error:
+            self.assertTrue(guard.upgrade_block_reason(CORE, '1', {'2'}, False, None))
+            self.assertIn('comparison failed', error.getvalue())
 
 
 class RealDpkgTest(EnglishGuardTest):
@@ -298,11 +466,11 @@ class RealDpkgTest(EnglishGuardTest):
         self.assertTrue(config_path.exists())
         self.assertFalse(marker.exists())
 
-    def build(self, package, relations='', version='1.0', conffile=None, payload_paths=None):
+    def build(self, package, relations='', version='1.0', conffile=None, payload_paths=None, architecture='all'):
         directory = self.directory / (package + '-' + version)
         (directory / 'DEBIAN').mkdir(parents=True, exist_ok=True)
         (directory / 'DEBIAN/control').write_text(
-            f'Package: {package}\nVersion: {version}\nArchitecture: all\n'
+            f'Package: {package}\nVersion: {version}\nArchitecture: {architecture}\n'
             'Maintainer: test <test@example.invalid>\nDescription: isolated test\n' + relations)
         for path in payload_paths or (f'usr/share/{package}/marker',):
             payload = directory / path
@@ -313,7 +481,7 @@ class RealDpkgTest(EnglishGuardTest):
             config.parent.mkdir(parents=True, exist_ok=True)
             config.write_text('isolated config\n')
             (directory / 'DEBIAN/conffiles').write_text(conffile + '\n')
-        deb = directory.with_suffix('.deb')
+        deb = directory.with_name(directory.name + '.deb')
         subprocess.run(['dpkg-deb', '--build', str(directory), str(deb)], check=True, capture_output=True)
         return deb
 
@@ -339,33 +507,92 @@ class RealDpkgTest(EnglishGuardTest):
         self.assertFalse((self.root / 'usr/share' / CORE / 'marker').exists())
         self.assertTrue((self.root / 'usr/share/replacement/marker').exists())
 
+    def test_versioned_split_in_same_dpkg_operation(self):
+        marker = f'usr/share/{CORE}/marker'
+        service = 'usr/share/guard-test/index.service'
+        old = self.build(CORE, version='6.6.4-1', payload_paths=(marker, service))
+        archives = self.directory / 'package split'
+        archives.mkdir()
+        index = self.build('guard-index', f'Replaces: {CORE} (<< 6.6.7)\n', version='7.1.1',
+                           payload_paths=(service,)).rename(archives / '01-index.deb')
+        upgrade = self.build(CORE, 'Depends: guard-index\n', version='6.6.7').rename(archives / '02-manager.deb')
+        self.install(old)
+        with patch.dict(os.environ, {'DEEPIN_LASTORE_PACKAGE_GUARD_DEBUG': '1'}):
+            result = self.run_hook(['-i', index])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn('dpkg-package-guard:', result.stderr)
+        self.assertIn('guard-index', (self.root / service).read_text())
+        self.assert_core()
+        self.run_dpkg(['--purge', CORE, 'guard-index'], check=True, capture_output=True)
+        self.install(old)
+
+        query = ['dpkg-query', '--admindir=' + str(self.root / 'var/lib/dpkg')]
+        for args in (['-i', index, upgrade], ['-i', upgrade, index], ['--unpack', index, upgrade],
+                     ['-iR', archives], ['--unpack', '--recursive', archives]):
+            with self.subTest(args=args):
+                result = self.run_hook(args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn('dpkg-package-guard:', result.stderr)
+                if '--unpack' in args:
+                    self.run_dpkg(['--configure', '-a'], capture_output=True, check=True)
+                self.assert_core()
+                for package, version in ((CORE, '6.6.7'), ('guard-index', '7.1.1')):
+                    status = subprocess.check_output(query + ['-W', '-f=${Version} ${db:Status-Status}', package],
+                                                     text=True)
+                    self.assertEqual(status, version + ' installed')
+                owner = subprocess.check_output(query + ['-S', '/' + service], text=True)
+                self.assertEqual(owner.strip(), 'guard-index: /' + service)
+                self.run_dpkg(['--purge', CORE, 'guard-index'], check=True, capture_output=True)
+                self.install(old)
+
+    def test_target_conflict_diagnostics(self):
+        archives = self.directory / 'batch'
+        archives.mkdir()
+        upgrade = self.build(CORE, version='2.0').rename(archives / 'upgrade.deb')
+        conflict = f'{CORE} (>= 2.0)'
+        peer = self.build('peer', f'Conflicts: {conflict}\nReplaces: {conflict}\n').rename(archives / 'peer.deb')
+        for args in (['-i', peer, upgrade], ['-i', upgrade, peer], ['--unpack', '--recursive', archives]):
+            for debug in ('0', '1', 'true'):
+                with self.subTest(args=args, debug=debug), \
+                     patch.dict(os.environ, {'DEEPIN_LASTORE_PACKAGE_GUARD_DEBUG': debug}):
+                    result = self.run_hook(args)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(f'Error: Protected packages, removal blocked: {CORE}', result.stderr)
+                    self.assertNotIn('Replaces', result.stderr)
+                    if debug == '1':
+                        for field in ('declares Conflicts: ' + conflict, 'version 1.0', 'not affected',
+                                      'requested version 2.0', str(self.packages), str(peer), str(upgrade),
+                                      'Command:', 'Database:'):
+                            self.assertIn(field, result.stderr)
+                    else:
+                        self.assertNotIn('dpkg-package-guard:', result.stderr)
+                    self.assert_core()
+                    self.assertFalse((self.root / 'usr/share/peer/marker').exists())
+
+    def test_conflict_resolved_by_recursive_upgrade(self):
+        archives = self.directory / 'batch'
+        archives.mkdir()
+        self.build(CORE, version='2.0').rename(archives / '01-upgrade.deb')
+        conflict = f'{CORE} (<< 2.0)'
+        self.build('peer', f'Conflicts: {conflict}\nReplaces: {conflict}\n').rename(archives / '02-peer.deb')
+        result = self.run_hook(['-iR', archives])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_core()
+
     def test_replaces_only_full_takeover(self):
         path = f'usr/share/{CORE}/marker'
         marker = self.root / path
         original = marker.read_bytes()
         replacement = self.build('replace-only', f'Replaces: {CORE}\n', payload_paths=(path,))
-        for action in ('--install', '--unpack'):
-            with self.subTest(action=action):
-                result = self.run_hook([action, replacement])
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn(f'Error: Protected packages, removal blocked: {CORE}',
-                              result.stderr.splitlines())
-                self.assert_core()
-                self.assertEqual(marker.read_bytes(), original)
-
-    def test_replaces_only_full_takeover_without_hook(self):
-        path = f'usr/share/{CORE}/marker'
-        marker = self.root / path
-        original = marker.read_bytes()
-        replacement = self.build('replace-only', f'Replaces: {CORE}\n', payload_paths=(path,))
-        self.install(replacement)
+        result = self.run_hook(['--install', replacement])
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn(f'disappear {CORE}:all', (self.directory / 'dpkg.log').read_text())
         self.assertNotEqual(marker.read_bytes(), original)
         status = subprocess.run(['dpkg-query', '--admindir=' + str(self.root / 'var/lib/dpkg'),
                                  '-W', '-f=${db:Status-Status}', CORE], text=True, capture_output=True)
         self.assertIn(status.stdout, ('', 'not-installed'))
 
-    def test_apt_replaces_refused_by_dpkg_hook(self):
+    def test_apt_replaces_allowed_by_dpkg_hook(self):
         replacement = self.build('replace-only', f'Replaces: {CORE}\n',
                                  payload_paths=(f'usr/share/{CORE}/marker',))
         dpkg = self.directory / 'dpkg'
@@ -396,11 +623,9 @@ Debug::NoLocking "true";
         result = subprocess.run(self.sandbox + ['apt-get', '-q', '-y', 'install', str(replacement)],
                                 env=dict(os.environ, APT_CONFIG=str(config), LC_ALL='C'),
                                 capture_output=True, text=True, timeout=30)
-        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn(f'Error: Protected packages, removal blocked: {CORE}',
-                      (result.stdout + result.stderr).splitlines())
-        self.assert_core()
-        self.assertEqual(marker.read_bytes(), original)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn('dpkg-package-guard:', result.stdout + result.stderr)
+        self.assertNotEqual(marker.read_bytes(), original)
 
     def test_replaces_only_partial_or_no_overlap(self):
         path = f'usr/share/{CORE}/marker'
@@ -410,9 +635,7 @@ Debug::NoLocking "true";
             with self.subTest(package=package):
                 replacement = self.build(package, f'Replaces: {CORE}\n', payload_paths=paths)
                 result = self.run_hook(['--unpack', replacement])
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn(f'Error: Protected packages, removal blocked: {CORE}',
-                              result.stderr.splitlines())
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assert_core()
                 self.assertTrue((self.root / extra).exists())
 
@@ -422,15 +645,13 @@ Debug::NoLocking "true";
         self.write_list(self.packages, f'{CORE}\n{missing}\n')
         native = subprocess.check_output(['dpkg', '--print-architecture'], text=True).strip()
         foreign = 'arm64' if native != 'arm64' else 'amd64'
-        for index, (relation, blocked) in enumerate((
-                (CORE, True), (f'{CORE}:any', True), (f'{CORE}:{native}', True),
-                (f'{CORE}:all', True), (f'{CORE}:{foreign}', False),
-                (f'{CORE} (= 1.1)', True), (f'{CORE} (<< 1.1)', False),
-                (VIRTUAL, False), (missing, False))):
+        for index, relation in enumerate((CORE, f'{CORE}:any', f'{CORE}:{native}', f'{CORE}:all',
+                                          f'{CORE}:{foreign}', f'{CORE} (= 1.1)', f'{CORE} (<< 1.1)',
+                                          VIRTUAL, missing)):
             with self.subTest(relation=relation):
                 deb = self.build(f'replacement-{index}', f'Replaces: {relation}\n')
                 matches = guard.installation_conflicts(self.base + ['-i', str(deb)], {CORE, missing})
-                self.assertEqual(bool(matches), blocked)
+                self.assertEqual(matches, set())
 
         upgrade = self.build(CORE, f'Replaces: {CORE}\n', version='2.0')
         result = self.run_hook(['--install', upgrade])
@@ -445,10 +666,8 @@ Debug::NoLocking "true";
         for args in (['-iR', archives], ['-i', '--', safe, replacement]):
             with self.subTest(args=args):
                 result = self.run_hook(args)
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn(f'Error: Protected packages, removal blocked: {CORE}',
-                              result.stderr.splitlines())
-                self.assertFalse((self.root / 'usr/share/ordinary/marker').exists())
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertTrue((self.root / 'usr/share/ordinary/marker').exists())
                 self.assert_core()
 
     def test_pending_and_corrupt_archive(self):
@@ -483,8 +702,23 @@ Debug::NoLocking "true";
                 self.assert_core()
                 self.assertFalse((self.root / 'usr/share/replacement/marker').exists())
 
+    def test_new_protected_package_cannot_be_replaced_by_conflicting_archive(self):
+        protected = 'guard-new-desktop'
+        self.write_list(self.packages, f'{CORE}\n{protected}\n')
+        candidate = self.build(protected)
+        replacement = self.build('replacement', f'Conflicts: {protected}\nReplaces: {protected}\n')
+        for archives in ([candidate, replacement], [replacement, candidate]):
+            with self.subTest(archives=archives), patch.dict(os.environ, {'DEEPIN_LASTORE_PACKAGE_GUARD_DEBUG': '1'}):
+                result = self.run_hook(['--install', *archives])
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f'Error: Protected packages, removal blocked: {protected}', result.stderr)
+                self.assertIn(f'The protected package {protected}:all is not installed.', result.stderr)
+                self.assertIn(f'Target archive: {str(candidate)!r}', result.stderr)
+                self.assertFalse((self.root / 'usr/share' / protected / 'marker').exists())
+                self.assertFalse((self.root / 'usr/share/replacement/marker').exists())
+
     def test_install_match_survives_later_corrupt_archive(self):
-        replacement = self.build('replacement', f'Replaces: {CORE}\n')
+        replacement = self.build('replacement', f'Conflicts: {CORE}\n')
         corrupt = self.directory / 'corrupt.deb'
         corrupt.write_text('not a deb')
         for action in ('--install', '--unpack'):
@@ -518,6 +752,37 @@ Debug::NoLocking "true";
                                  '-W', '-f=${db:Status-Status}', CORE], text=True, capture_output=True)
         self.assertIn(result.stdout, ('', 'not-installed', 'config-files'))
         self.assertTrue((self.root / 'usr/share/replacement/marker').exists())
+
+    def test_qualified_virtual_conflicts_match_dpkg(self):
+        native = subprocess.check_output(['dpkg', '--print-architecture'], text=True).strip()
+        foreign = 'arm64' if native != 'arm64' else 'amd64'
+        self.run_dpkg(['--add-architecture', foreign], capture_output=True, check=True)
+        provider = 'guard-provider'
+        self.install(self.build(provider, architecture=native))
+        upgrade = self.build(provider, f'Provides: {VIRTUAL}:{foreign} (= 3)\n',
+                             version='2.0', architecture=native)
+        peers = []
+        for qualifier, version in ((native, '3'), (foreign, '3'), (native, '4')):
+            relation = f'{VIRTUAL}:{qualifier} (= {version})'
+            peer = self.build(f'peer-{qualifier}-{version}', f'Conflicts: {relation}\n', architecture=native)
+            expected = {provider} if version == '3' else set()
+            peers.append((peer, relation, expected))
+            with self.subTest(target=relation):
+                argv = self.base + ['-i', str(peer), str(upgrade)]
+                self.assertEqual(guard.installation_conflicts(argv, {provider}), expected)
+
+        self.install(upgrade)
+        for peer, relation, expected in peers:
+            with self.subTest(installed=relation):
+                argv = self.base + ['-i', str(peer)]
+                self.assertEqual(guard.installation_conflicts(argv, {provider}), expected)
+                result = self.run_dpkg(['-i', peer], text=True, capture_output=True,
+                                       env=dict(os.environ, LC_ALL='C'))
+                if expected:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn('conflicts with ' + relation, result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_virtual_versions_and_upgrade(self):
         self.install(self.build(CORE, f'Provides: {VIRTUAL}, versioned-session (= 3.0)\n', version='1.1'))

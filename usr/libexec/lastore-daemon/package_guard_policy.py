@@ -20,7 +20,7 @@ DCONFIG_TIMEOUT = 60
 LOCALE_DIRECTORY = "/usr/share/locale"
 
 
-def print_refusal(blocked):
+def print_refusal(blocked, details=()):
     locale = next((os.environ[name] for name in
                    ("DEEPIN_LASTORE_LANG", "LC_ALL", "LC_MESSAGES", "LANG")
                    if os.environ.get(name)), "en_US")
@@ -32,17 +32,19 @@ def print_refusal(blocked):
         except (OSError, ValueError, LookupError, struct.error):
             pass
 
-    details = ", ".join(sorted(blocked)).replace("\r", r"\r").replace("\n", r"\n")
+    package_list = ", ".join(sorted(blocked)).replace("\r", r"\r").replace("\n", r"\n")
 
     def _(message):
         translated = translations.gettext(message)
         if re.fullmatch(r"[^%]*%s[^%]*", translated) and len(translated.splitlines()) == 1:
-            return translated % details
-        return message % details
+            return translated % package_list
+        return message % package_list
 
     # xgettext: python-format
     text = _("Error: Protected packages, removal blocked: %s")
     print(text, file=sys.stderr)
+    for detail in details:
+        print(detail, file=sys.stderr)
 
 
 def read_protection_enabled(warn):
@@ -89,25 +91,38 @@ def parse_package_list(text, path, warn):
     return packages
 
 
-def load_package_lists(directory, warn):
+def iter_package_lists(directory, warn):
     directory = Path(directory)
-    packages = set()
 
     try:
         if not stat.S_ISDIR(directory.lstat().st_mode):
             warn(directory, "not a directory")
-            return packages
+            return
         candidates = sorted(directory.iterdir())
     except OSError as error:
         warn(directory, error)
-        return packages
+        return
 
     for path in candidates:
         if path.suffix != ".list":
             continue
         try:
             if stat.S_ISREG(path.lstat().st_mode):
-                packages.update(read_package_list(path, warn))
+                yield path, read_package_list(path, warn)
         except (OSError, ValueError) as error:
             warn(path, error)
+
+
+def load_package_lists(directory, warn):
+    packages = set()
+    for _, entries in iter_package_lists(directory, warn):
+        packages.update(entries)
     return packages
+
+
+def load_package_sources(directory, warn):
+    sources = {}
+    for path, entries in iter_package_lists(directory, warn):
+        for package in entries:
+            sources.setdefault(package, []).append(str(path))
+    return sources
