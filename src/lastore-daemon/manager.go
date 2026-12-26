@@ -115,6 +115,9 @@ type Manager struct {
 
 	isAutoCheckTimerFirstRun bool
 	allowCallServiceList     strv.Strv
+	// allowCallerGate 在 D-Bus 读循环分发请求前记录 SetAllowCaller，并协调
+	// 自动退出与 allow-caller 持久化，避免退出过程中丢失注册。
+	allowCallerGate *allowCallerDispatchGate
 	// 特殊 uid 调用方直接放行，当前用于兼容 lightdm greeter 场景。
 	trustedCallerUIDs map[uint32]struct{}
 }

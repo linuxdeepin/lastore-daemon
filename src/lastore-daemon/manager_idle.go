@@ -40,7 +40,20 @@ func (m *Manager) canAutoQuit() bool {
 	logger.Info("haveActiveJob", haveActiveJob)
 	logger.Info("inhibitAutoQuitCount", inhibitAutoQuitCount)
 	logger.Info("upgrade status:", m.config.UpgradeStatus.Status)
-	return !haveActiveJob && inhibitAutoQuitCount == 0 && m.config.UpgradeStatus.Status != system.UpgradeRunning
+	if haveActiveJob || inhibitAutoQuitCount != 0 || m.config.UpgradeStatus.Status == system.UpgradeRunning {
+		return false
+	}
+
+	// 在其他空闲条件满足后，以原子方式检查 allow-caller 在途状态并提交退出；
+	// 提交成功后 D-Bus 读循环拦截器会阻断新的 SetAllowCaller 请求，不会出现
+	// “检查成功后、退出提交前又进入请求”的窗口。
+	if gate := m.allowCallerGate; gate != nil {
+		if !gate.commitShutdown() {
+			logger.Info("allow caller operation in progress")
+			return false
+		}
+	}
+	return true
 }
 
 type JobContent struct {
@@ -173,6 +186,17 @@ func (m *Manager) inhibitAutoQuitCountAdd() {
 func (m *Manager) loadLastoreCache() {
 	m.loadUpdateSourceOnce()
 	m.loadAllowCaller()
+}
+
+// shutdownAllowCallerOps 在自动退出/正常退出前停止分发新的 SetAllowCaller
+// 请求，并等待已经被拦截分发的请求以及 removeAllowCaller 完成落盘。
+func (m *Manager) shutdownAllowCallerOps() {
+	gate := m.allowCallerGate
+	if gate == nil {
+		return
+	}
+	gate.stopDispatching()
+	gate.waitDrained()
 }
 
 func (m *Manager) saveLastoreCache() {
