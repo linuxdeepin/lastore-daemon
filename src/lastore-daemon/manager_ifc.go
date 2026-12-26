@@ -484,7 +484,7 @@ func (m *Manager) PrepareFullScreenUpgrade(sender dbus.Sender, option string) *d
 			logger.Warning(err)
 			return err
 		}
-		sessionPath, err := m.loginManager.GetSessionByPID(0, pid)
+		sessionPath, err := m.getLoginSessionPath(sender, pid)
 		if err != nil {
 			logger.Warning(err)
 			return err
@@ -524,6 +524,43 @@ func (m *Manager) PrepareFullScreenUpgrade(sender dbus.Sender, option string) *d
 		logger.Info("RestartUnit display-manager")
 	}
 	return nil
+}
+
+// getLoginSessionPath resolves the logind session for the D-Bus caller.
+// Callers such as dde-lock run as systemd user services outside a logind
+// session, so fall back to matching a seat session by caller UID before
+// letting PrepareFullScreenUpgrade restart display-manager.service.
+func (m *Manager) getLoginSessionPath(sender dbus.Sender, pid uint32) (dbus.ObjectPath, error) {
+	sessionPath, err := m.loginManager.GetSessionByPID(0, pid)
+	if err == nil {
+		return sessionPath, nil
+	}
+	logger.Warningf("GetSessionByPID for pid %d failed: %v, try finding session by uid", pid, err)
+	uid, uidErr := m.service.GetConnUID(string(sender))
+	if uidErr != nil {
+		logger.Warning(uidErr)
+		return "", err
+	}
+	fallbackPath, findErr := findLoginSessionByUID(m.loginManager, uid)
+	if findErr != nil {
+		logger.Warning(findErr)
+		return "", err
+	}
+	return fallbackPath, nil
+}
+
+func findLoginSessionByUID(manager login1.Manager, uid uint32) (dbus.ObjectPath, error) {
+	sessions, err := manager.ListSessions(0)
+	if err != nil {
+		return "", err
+	}
+	for _, detail := range sessions {
+		if detail.UID == uid && detail.SeatId != "" {
+			logger.Infof("found login session %s (seat %s) for uid %d", detail.SessionId, detail.SeatId, uid)
+			return detail.Path, nil
+		}
+	}
+	return "", fmt.Errorf("no login session with seat found for uid %d", uid)
 }
 
 func (m *Manager) QueryAllSizeWithSource(sender dbus.Sender, mode system.UpdateType) (int64, *dbus.Error) {
