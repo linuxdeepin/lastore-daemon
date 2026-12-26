@@ -351,9 +351,9 @@ func getTargetVersion() string {
 
 // IsMajorUpgrade 判断当前更新是否为大版本升级。
 // 取本地 MinorVersion 与目标 targetVersion 交由 isMajorUpgrade 统一比较，
-// 仅当目标首段数值大于本地首段数值时才视为大版本升级，相等或小于均不算。
+// 仅当目标主版本数值大于本地主版本数值时才视为大版本升级，相等或小于均不算。
 // 版本号格式由各发行版约定：专业版为纯数字(如 2500)，社区版为点分(如 25.2.1)，
-// 取首段后均可正确比较(2500->2510、25.2.1->26.1.0)。
+// 专业版纯数字版本号需整除 100 提取主版本后再比较(2500->2600、25.2.1->26.1.0)。
 func (m *UpdatePlatformManager) IsMajorUpgrade() bool {
 	if m.targetVersion == "" {
 		return false
@@ -371,7 +371,10 @@ func (m *UpdatePlatformManager) IsMajorUpgrade() bool {
 // isMajorUpgrade 判断两个版本号之间是否发生大版本跃迁。
 // 对 oldVersion 和 newVersion 均按 "." 分段并取第一段，转换为数字后比较大小，
 // 仅当 newVersion 对应数值大于 oldVersion 时返回 true。
-// 对于不含 "." 的版本号(如专业版 "2500")，SplitN 会直接返回原字符串，转换不受影响。
+// 专业版版本号为纯数字(如 "2500")，格式为 MajorVersion*100+MinorVersion，
+// 不含 "."，SplitN 直接返回原字符串，需整除 100 提取主版本号后再比较，
+// 避免 2500->2502 等同世代小版本递增被误判为大版本升级。
+// 社区版版本号为点分格式(如 "25.2.1")，SplitN 已正确提取主版本号，无需额外处理。
 func isMajorUpgrade(oldVersion, newVersion string) bool {
 	oldStr := strings.SplitN(oldVersion, ".", 2)[0]
 	newStr := strings.SplitN(newVersion, ".", 2)[0]
@@ -381,6 +384,14 @@ func isMajorUpgrade(oldVersion, newVersion string) bool {
 	if err1 != nil || err2 != nil {
 		logger.Warningf("isMajorUpgrade: parse version failed, old %q new %q", oldStr, newStr)
 		return false
+	}
+
+	// 专业版纯数字版本号(不含".")需整除100提取主版本号
+	if !strings.Contains(oldVersion, ".") {
+		oldVal /= 100
+	}
+	if !strings.Contains(newVersion, ".") {
+		newVal /= 100
 	}
 
 	logger.Debugf("isMajorUpgrade: old %d, new %d", oldVal, newVal)
