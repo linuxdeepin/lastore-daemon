@@ -39,7 +39,7 @@ func TestAPTSystemDownloadPackagesExtra(t *testing.T) {
 
 func TestAPTSystemDownloadSourceExtra(t *testing.T) {
 	p := newNoopAPTSystem(t)
-	err := p.DownloadSource("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{})
+	err := p.DownloadSource("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{}, nil)
 	assert.NoError(t, err)
 }
 
@@ -57,7 +57,7 @@ func TestAPTSystemInstallExtra(t *testing.T) {
 
 func TestAPTSystemDistUpgradeExtra(t *testing.T) {
 	p := newNoopAPTSystem(t)
-	err := p.DistUpgrade("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{})
+	err := p.DistUpgrade("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{}, nil)
 	assert.NoError(t, err)
 }
 
@@ -86,7 +86,7 @@ func TestAPTSystemDownloadSourceIncremental(t *testing.T) {
 		aptHttpLimitKey:   "100",
 		aptSourceListKey:  "/tmp/s.list",
 		aptSourcePartsKey: "/tmp/s.list.d",
-	})
+	}, nil)
 	assert.NoError(t, err)
 }
 
@@ -97,7 +97,7 @@ func TestAPTSystemDownloadSourceIncrementalNoOpts(t *testing.T) {
 	t.Cleanup(func() { DeepinImmutableCtlPath = oldImm })
 
 	p.IncrementalUpdate = true
-	err := p.DownloadSource("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{})
+	err := p.DownloadSource("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{}, nil)
 	assert.NoError(t, err)
 }
 
@@ -110,7 +110,7 @@ func TestAPTSystemDistUpgradeIncremental(t *testing.T) {
 	p.IncrementalUpdate = true
 	err := p.DistUpgrade("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{
 		aptHttpLimitKey: "200",
-	})
+	}, nil)
 	assert.NoError(t, err)
 }
 
@@ -120,7 +120,7 @@ func TestAPTSystemDistUpgradeDependenciesBrokenContinues(t *testing.T) {
 		CmdSet:    make(map[string]*system.Command),
 		Indicator: func(system.JobProgressInfo) {},
 	}
-	err := p.DistUpgrade("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{})
+	err := p.DistUpgrade("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{}, nil)
 	assert.NoError(t, err)
 }
 
@@ -130,7 +130,7 @@ func TestAPTSystemDistUpgradeOtherErrorReturns(t *testing.T) {
 		CmdSet:    make(map[string]*system.Command),
 		Indicator: func(system.JobProgressInfo) {},
 	}
-	err := p.DistUpgrade("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{})
+	err := p.DistUpgrade("job-1", []string{"pkg1"}, map[string]string{}, map[string]string{}, nil)
 	assert.Error(t, err)
 }
 

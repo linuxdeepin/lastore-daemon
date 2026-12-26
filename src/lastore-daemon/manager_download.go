@@ -224,9 +224,10 @@ func (m *Manager) prepareDistUpgrade(sender dbus.Sender, origin system.UpdateTyp
 	{
 		m.updater.PropsMu.Lock()
 		option := map[string]interface{}{
-			"UpdateMode":   mode,
-			"DownloadSize": m.statusManager.GetAllUpdateModeDownloadSize(),
-			"PackageMap":   m.updater.ClassifiedUpdatablePackages,
+			"UpdateMode":    mode,
+			"DownloadSize":  m.statusManager.GetAllUpdateModeDownloadSize(),
+			"PackageMap":    m.updater.ClassifiedUpdatablePackages,
+			"ExtraPackages": m.getExtraPackages(),
 		}
 		isExist, job, err = m.jobManager.CreateJob("", system.PrepareDistUpgradeJobType, m.coreList, environ, option)
 		m.updater.PropsMu.Unlock()

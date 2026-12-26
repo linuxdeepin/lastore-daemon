@@ -52,12 +52,12 @@ func (p *DutSystem) UpdateSource(jobId string, environ map[string]string, args m
 	return p.APTSystem.UpdateSource(jobId, environ, args)
 }
 
-func (p *DutSystem) DistUpgrade(jobId string, packages []string, environ map[string]string, args map[string]string) error {
+func (p *DutSystem) DistUpgrade(jobId string, packages []string, environ map[string]string, args map[string]string, extraPackages []string) error {
 	err := checkSystemDependsError(p.Indicator)
 	if err != nil {
 		return err
 	}
-	return p.APTSystem.DistUpgrade(jobId, packages, environ, args)
+	return p.APTSystem.DistUpgrade(jobId, packages, environ, args, extraPackages)
 }
 
 func (p *DutSystem) FixError(jobId string, errType string, environ map[string]string, args map[string]string) error {

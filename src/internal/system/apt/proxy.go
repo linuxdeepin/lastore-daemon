@@ -7,6 +7,7 @@ package apt
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,11 +20,106 @@ import (
 	"time"
 
 	"github.com/linuxdeepin/lastore-daemon/src/internal/system"
+	"github.com/linuxdeepin/lastore-daemon/src/internal/utils"
 )
 
 const aptHttpLimitKey = "Acquire::http::Dl-Limit"
 const aptSourcePartsKey = "Dir::Etc::SourceParts"
 const aptSourceListKey = "Dir::Etc::SourceList"
+
+// immutableExtraPackageListFlag 是 deepin-immutable-ctl upgrade 的额外包列表参数。
+// 参数值是一个行式文件,每行一个包名;新版 ctl 解析该文件,不再固定读取
+// /var/lib/lastore/baseline_packages.json。该参数滚动支持,旧版本没有,
+// 因此调用前要先探测帮助信息。
+const immutableExtraPackageListFlag = "--extra-package-list"
+
+// immutableExtraPackageListProbeTimeout 是帮助信息探测的超时,避免异常二进制卡住任务创建。
+const immutableExtraPackageListProbeTimeout = 5 * time.Second
+
+// 用于测试注入:工具是否支持 --extra-package-list。
+var immutableCtlExtraPackageListSupport = immutableCtlSupportsExtraPackageList
+
+// immutableCtlSupportsExtraPackageList 探测 deepin-immutable-ctl upgrade 是否支持
+// --extra-package-list,避免对尚未支持的老版本传未知参数导致升级失败。
+func immutableCtlSupportsExtraPackageList() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), immutableExtraPackageListProbeTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, DeepinImmutableCtlPath, "upgrade", "--help").CombinedOutput()
+	if err != nil {
+		logger.Warningf("probe %v upgrade --help failed: %v", DeepinImmutableCtlPath, err)
+		return false
+	}
+	return hasImmutableExtraPackageListFlag(out)
+}
+
+func hasImmutableExtraPackageListFlag(helpOutput []byte) bool {
+	return bytes.Contains(helpOutput, []byte(immutableExtraPackageListFlag))
+}
+
+// immutableExtraPackageListDir 是 per-job 额外包列表文件的目录。
+// deepin-immutable-ctl 的 upgrade 会 re-exec 进入新的 mount namespace 后再读取列表文件,
+// 因此不能放在 /run/lastore;使用守护进程与 ctl 共用、跨 namespace 可见的 /var/lib/lastore。
+// 文件路径仍通过 --extra-package-list 显式传入,不依赖任何默认路径。
+var immutableExtraPackageListDir = "/var/lib/lastore/extra-packages"
+
+// writeImmutableExtraPackageList 把本次 job 的额外包快照写成行式列表文件,返回路径。
+// 文件格式:每行一个包名,末尾换行,由 deepin-immutable-ctl 解析。
+// 每个 job 使用独立文件:检查更新刷新额外包不会改变在途 job 的安装内容,
+// 下载、安装与检查使用同一份列表。
+func writeImmutableExtraPackageList(packages []string) (string, error) {
+	if err := utils.EnsureSecureDir(immutableExtraPackageListDir); err != nil {
+		return "", err
+	}
+	file, err := os.CreateTemp(immutableExtraPackageListDir, "extra-packages-*.list")
+	if err != nil {
+		return "", err
+	}
+	path := file.Name()
+	_, writeErr := file.WriteString(strings.Join(packages, "\n") + "\n")
+	if closeErr := file.Close(); writeErr == nil {
+		writeErr = closeErr
+	}
+	if writeErr != nil {
+		_ = os.Remove(path)
+		return "", writeErr
+	}
+	return path, nil
+}
+
+// appendImmutableExtraPackageListArgs 在 job 带有额外包且工具支持该参数时,
+// 把 job 的快照写成列表文件并追加为命令参数,同时返回该文件路径用于清理。
+// 额外包是否挂到 job 上由创建 job 时按该 job 的有效源集合决定,这里不再推断。
+func appendImmutableExtraPackageListArgs(cmdArgs []string, extraPackages []string) ([]string, string) {
+	if len(extraPackages) == 0 {
+		return cmdArgs, ""
+	}
+	if !immutableCtlExtraPackageListSupport() {
+		return cmdArgs, ""
+	}
+	path, err := writeImmutableExtraPackageList(extraPackages)
+	if err != nil {
+		logger.Warningf("write extra package list failed: %v", err)
+		return cmdArgs, ""
+	}
+	return append(cmdArgs, immutableExtraPackageListFlag, path), path
+}
+
+// startIncrementalCommand 启动增量更新命令,并在命令结束时清理该 job 的列表文件。
+func startIncrementalCommand(c *system.Command, extraPackageListPath string) error {
+	if extraPackageListPath != "" {
+		c.AtExitFn = func() bool {
+			_ = os.Remove(extraPackageListPath)
+			return false
+		}
+	}
+	if err := c.Start(); err != nil {
+		if extraPackageListPath != "" {
+			_ = os.Remove(extraPackageListPath)
+		}
+		return err
+	}
+	return nil
+}
 
 type APTSystem struct {
 	CmdSet            map[string]*system.Command
@@ -385,7 +481,7 @@ func (p *APTSystem) DownloadPackages(jobId string, packages []string, environ ma
 	return c.Start()
 }
 
-func (p *APTSystem) DownloadSource(jobId string, packages []string, environ map[string]string, args map[string]string) error {
+func (p *APTSystem) DownloadSource(jobId string, packages []string, environ map[string]string, args map[string]string, extraPackages []string) error {
 	if err := validatePackageNames(packages); err != nil {
 		return err
 	}
@@ -415,9 +511,10 @@ func (p *APTSystem) DownloadSource(jobId string, packages []string, environ map[
 		environ["DEEPIN_IMMUTABLE_UPGRADE_APT_OPTION"] = upgradeArgString
 		logger.Info("DownloadSource set env DEEPIN_IMMUTABLE_UPGRADE_APT_OPTION:", upgradeArgString)
 
+		cmdArgs, extraPackageListPath := appendImmutableExtraPackageListArgs(cmdArgs, extraPackages)
 		c := newAPTCommand(p, jobId, system.IncrementalDownloadJobType, p.Indicator, p.DeliveryIndicator, cmdArgs)
 		c.SetEnv(environ)
-		return c.Start()
+		return startIncrementalCommand(c, extraPackageListPath)
 	}
 	c := newAPTCommand(p, jobId, system.PrepareDistUpgradeJobType, p.Indicator, p.DeliveryIndicator, append(packages, OptionToArgs(args)...))
 	c.SetEnv(environ)
@@ -455,7 +552,7 @@ func (p *APTSystem) Install(jobId string, packages []string, environ map[string]
 	return safeStart(c)
 }
 
-func (p *APTSystem) DistUpgrade(jobId string, packages []string, environ map[string]string, args map[string]string) error {
+func (p *APTSystem) DistUpgrade(jobId string, packages []string, environ map[string]string, args map[string]string, extraPackages []string) error {
 	if err := validatePackageNames(packages); err != nil {
 		return err
 	}
@@ -489,9 +586,10 @@ func (p *APTSystem) DistUpgrade(jobId string, packages []string, environ map[str
 		environ["DEEPIN_IMMUTABLE_UPGRADE_APT_OPTION"] = upgradeArgString
 		logger.Info("DistUpgrade set env DEEPIN_IMMUTABLE_UPGRADE_APT_OPTION:", upgradeArgString)
 
+		cmdArgs, extraPackageListPath := appendImmutableExtraPackageListArgs(cmdArgs, extraPackages)
 		c := newAPTCommand(p, jobId, system.IncrementalUpdateJobType, p.Indicator, p.DeliveryIndicator, cmdArgs)
 		c.SetEnv(environ)
-		return c.Start()
+		return startIncrementalCommand(c, extraPackageListPath)
 	}
 
 	c := newAPTCommand(p, jobId, system.DistUpgradeJobType, p.Indicator, p.DeliveryIndicator, append(OptionToArgs(args), packages...))
