@@ -6,6 +6,7 @@ package apt
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
@@ -184,6 +185,10 @@ func parseJobError(stdErrStr string, stdOutStr string) *system.JobError {
 			detail = stdOutStr
 		} else {
 			detail = stdOutStr[idx+1:]
+		}
+		// Include stderr to provide more context for dpkg errors
+		if stdErrStr != "" {
+			detail = fmt.Sprintf("stderr: %s\ndetail: %s", stdErrStr, detail)
 		}
 
 		return &system.JobError{

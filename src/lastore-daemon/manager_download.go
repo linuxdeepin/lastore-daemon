@@ -364,6 +364,9 @@ func (m *Manager) prepareDistUpgrade(sender dbus.Sender, origin system.UpdateTyp
 					m.reportLog(downloadStatusReport, false, j.Description)
 					// 上报下载失败状态
 					msg := fmt.Sprintf("download %v package failed, detail is %v", mode.JobType(), job.Description)
+					if job.Description == "" {
+						msg = fmt.Sprintf("download %v package failed, no error detail captured (job description is empty, possible causes: job aborted, process killed, or timeout)", mode.JobType())
+					}
 					m.updatePlatform.PostStatusMessage(updateplatform.StatusMessage{
 						Type:           "error",
 						UpdateType:     mode.JobType(),
