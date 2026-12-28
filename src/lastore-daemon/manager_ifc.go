@@ -5,7 +5,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -587,20 +586,16 @@ func (m *Manager) PowerOff(sender dbus.Sender, reboot bool) *dbus.Error {
 	if err := m.checkInvokePermission(sender); err != nil {
 		return dbusutil.ToError(err)
 	}
-	args := []string{
-		"-f",
-	}
+	target := "poweroff.target"
 	if reboot {
-		args = append(args, "--reboot")
+		target = "reboot.target"
 	}
-	cmd := exec.Command("poweroff", args...)
-	logger.Info(cmd.String())
-	var errBuffer bytes.Buffer
-	cmd.Stderr = &errBuffer
-	err := cmd.Run()
+	// Submit the shutdown job directly to PID 1 to bypass logind's inhibitor
+	// check for this authorized request (PMS #264871). Normal service shutdown
+	// lets Xorg exit and release its DRM handles before i915 shuts down.
+	_, err := m.systemd.StartUnit(0, target, "replace-irreversibly")
 	if err != nil {
-		logger.Warning(err)
-		logger.Warning(errBuffer.String())
+		logger.Warningf("failed to start %s: %v", target, err)
 		return dbusutil.ToError(err)
 	}
 	return nil
