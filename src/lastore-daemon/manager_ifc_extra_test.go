@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -347,7 +348,28 @@ func TestManagerIfcCheckUpgradePermissionDenied(t *testing.T) {
 
 func TestManagerIfcPowerOffPermissionDenied(t *testing.T) {
 	m := newPermissionGatedManager(t)
+	systemd := &controllableSystemdManager{}
+	m.systemd = systemd
 	assert.NotNil(t, m.PowerOff(ifcTestSender, false))
+	assert.Empty(t, systemd.startUnitCalls)
+}
+
+func TestManagerIfcPowerOff(t *testing.T) {
+	systemd := &controllableSystemdManager{}
+	m := &Manager{service: newRootConnService(t), systemd: systemd}
+	require.Nil(t, m.PowerOff(ifcTestSender, true))
+	require.Nil(t, m.PowerOff(ifcTestSender, false))
+	assert.Equal(t, [][2]string{
+		{"reboot.target", "replace-irreversibly"},
+		{"poweroff.target", "replace-irreversibly"},
+	}, systemd.startUnitCalls)
+}
+
+func TestManagerIfcPowerOffStartUnitError(t *testing.T) {
+	startErr := errors.New("cannot queue shutdown job")
+	systemd := &controllableSystemdManager{startUnitErr: startErr}
+	m := &Manager{service: newRootConnService(t), systemd: systemd}
+	assert.Equal(t, dbusutil.ToError(startErr), m.PowerOff(ifcTestSender, true))
 }
 
 func TestManagerIfcSetUpdateSourcesPermissionDenied(t *testing.T) {
@@ -556,11 +578,36 @@ func TestManagerIfcSetUpdateSourcesUnsupportedType(t *testing.T) {
 
 func TestManagerIfcConfirmRollbackTrue(t *testing.T) {
 	installFakeImmutableCtl(t)
+	systemd := &controllableSystemdManager{}
 	m := &Manager{
 		service:          newRootConnService(t),
 		immutableManager: newImmutableManager(func(info system.JobProgressInfo) {}),
+		systemd:          systemd,
 	}
 	assert.Nil(t, m.ConfirmRollback(ifcTestSender, true))
+	assert.Empty(t, systemd.startUnitCalls)
+}
+
+func TestManagerIfcConfirmRollbackThenReboot(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "rollback-completed")
+	t.Setenv("LASTORE_TEST_ROLLBACK_MARKER", marker)
+	installFakeImmutableCtlScript(t, `#!/bin/sh
+case "$*" in
+  'admin rollback --can-rollback -j') printf '%s' '{"code":0,"data":{"can_rollback":true,"reboot":true}}' ;;
+  'admin rollback -w') touch "$LASTORE_TEST_ROLLBACK_MARKER" ;;
+  *) exit 1 ;;
+esac
+`)
+	systemd := &controllableSystemdManager{
+		onStartUnit: func() { assert.FileExists(t, marker) },
+	}
+	m := &Manager{
+		service:          newRootConnService(t),
+		immutableManager: newImmutableManager(func(info system.JobProgressInfo) {}),
+		systemd:          systemd,
+	}
+	require.Nil(t, m.ConfirmRollback(ifcTestSender, true))
+	assert.Equal(t, [][2]string{{"reboot.target", "replace-irreversibly"}}, systemd.startUnitCalls)
 }
 
 func TestManagerIfcCanRollback(t *testing.T) {
