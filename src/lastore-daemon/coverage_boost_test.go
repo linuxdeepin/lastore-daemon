@@ -31,6 +31,8 @@ type controllableSystemdManager struct {
 	enableUnitFilesErr  error
 	disableUnitFilesErr error
 	startUnitErr        error
+	startUnitCalls      [][2]string
+	onStartUnit         func()
 	stopUnitErr         error
 	restartUnitErr      error
 	getUnitErr          error
@@ -53,6 +55,10 @@ func (f *controllableSystemdManager) DisableUnitFiles(flags dbus.Flags, files []
 }
 
 func (f *controllableSystemdManager) StartUnit(flags dbus.Flags, name string, mode string) (dbus.ObjectPath, error) {
+	f.startUnitCalls = append(f.startUnitCalls, [2]string{name, mode})
+	if f.onStartUnit != nil {
+		f.onStartUnit()
+	}
 	if f.startUnitErr != nil {
 		return dbus.ObjectPath(""), f.startUnitErr
 	}
