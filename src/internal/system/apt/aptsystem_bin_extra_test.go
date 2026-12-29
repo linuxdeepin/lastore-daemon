@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -62,11 +63,37 @@ func TestAPTSystemCleanExtra(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-func TestAPTSystemOsBackupExtra(t *testing.T) {
+func TestAPTSystemOsBackupRestoresLocale(t *testing.T) {
 	overrideBinVars(t)
+	DeepinImmutableCtlPath = writeScriptBin(t, "deepin-immutable-ctl", `test "$LANG" = zh_CN.UTF-8 &&
+test "$LANGUAGE" = zh_CN:en_US &&
+test "$LC_ALL" = zh_CN.UTF-8 &&
+test "$LC_MESSAGES" = zh_CN.UTF-8 &&
+test "$IMMUTABLE_DISABLE_REMOUNT" = false
+`)
+	t.Setenv("LANG", "zh_CN.UTF-8")
+	t.Setenv("LANGUAGE", "zh_CN:en_US")
+	t.Setenv("LC_ALL", "zh_CN.UTF-8")
+	t.Setenv("LC_MESSAGES", "zh_CN.UTF-8")
+	t.Setenv("IMMUTABLE_DISABLE_REMOUNT", "true")
+	oldLocales := system.OriginalLocaleEnvs
+	t.Cleanup(func() { system.OriginalLocaleEnvs = oldLocales })
+	system.CollectAndClearLocaleEnvs()
+
 	p := newAPTSystemWithIndicator()
-	err := p.OsBackup("job-1")
-	assert.NoError(t, err)
+	completed := make(chan system.JobProgressInfo, 1)
+	p.Indicator = func(info system.JobProgressInfo) {
+		if info.Status == system.SucceedStatus || info.Status == system.FailedStatus {
+			completed <- info
+		}
+	}
+	require.NoError(t, p.OsBackup("job-1"))
+	select {
+	case info := <-completed:
+		require.Equal(t, system.SucceedStatus, info.Status, "backup child must receive the saved locale and remount setting")
+	case <-time.After(5 * time.Second):
+		t.Fatal("backup child did not finish")
+	}
 }
 
 func TestAPTSystemOsBackupMalformedLocaleEnv(t *testing.T) {
