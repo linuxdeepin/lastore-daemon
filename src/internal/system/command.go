@@ -39,6 +39,10 @@ var allowedChildEnvKeys = map[string]bool{
 	"XAUTHORITY": true,
 	// 语言相关
 	"DEEPIN_LASTORE_LANG": true,
+	"LANG":                true,
+	"LANGUAGE":            true,
+	"LC_ALL":              true,
+	"LC_MESSAGES":         true,
 	// PackageKit 相关
 	"PACKAGEKIT_CALLER_UID": true,
 	// 磐石相关
