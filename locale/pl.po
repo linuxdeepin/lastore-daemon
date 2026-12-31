@@ -156,7 +156,7 @@ msgstr "Tworzenie kopii zapasowej i instalowanie aktualizacji..."
 
 #: ../src/lastore-daemon/manager_upgrade.go:216
 msgid "Start to update. Please do not shutdown"
-msgstr "Rozpocznij aktualizację. Nie wyłączaj komputera w trakcie."
+msgstr "Rozpoczęto aktualizację. Nie wyłączaj komputera w trakcie."
 
 #: ../src/lastore-daemon/manager_upgrade.go:292
 msgid "Backup failed!"
